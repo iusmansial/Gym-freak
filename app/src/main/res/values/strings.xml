@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Kinetiq</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_workouts">Workouts</string>
+    <string name="nav_nutrition">Nutrition</string>
+    <string name="nav_progress">Progress</string>
+    <string name="nav_profile">Profile</string>
+    <string name="disclaimer_nutrition">Nutritional values and daily calorie targets are general estimates and not medical advice.</string>
+    <string name="privacy_photos_note">All progress photos remain stored privately on this device and are never uploaded.</string>
+    <string name="offline_badge">100% Offline • Local Device Storage</string>
+</resources>

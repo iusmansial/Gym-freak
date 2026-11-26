@@ -1,0 +1,6 @@
+{
+  "name": "Kinetiq",
+  "description": "Offline-first personal fitness ecosystem for workout planning, live set tracking, nutrition, hydration, and body progress.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
