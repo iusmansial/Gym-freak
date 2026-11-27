@@ -1,14 +1,24 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,8 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Search
@@ -27,11 +40,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,16 +54,20 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.DietPlanDayEntity
@@ -58,10 +77,35 @@ import com.example.data.local.UserProfileEntity
 import com.example.data.model.FoodCategory
 import com.example.data.model.MealType
 import com.example.data.repository.MacroEstimate
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.KinetiqSquircleLarge
+import com.example.ui.components.KinetiqSquircleMedium
+import com.example.ui.components.KinetiqSquircleSmall
 import com.example.ui.components.SegmentedPillBar
+import com.example.ui.components.pressScaleClickable
+import com.example.ui.icons.KinetiqIcons
 import com.example.ui.theme.KinetiqThemeExtras
+import com.example.ui.theme.NumericMediumStyle
 import com.example.ui.theme.NumericSmallStyle
 import kotlin.math.roundToInt
+
+private fun sanitizeDecimalInput(raw: String, maxLength: Int = 6): String {
+    var seenDot = false
+    val sb = StringBuilder()
+    for (ch in raw) {
+        if (ch.isDigit()) {
+            sb.append(ch)
+        } else if (ch == '.' && !seenDot) {
+            seenDot = true
+            sb.append(ch)
+        }
+        if (sb.length >= maxLength) break
+    }
+    return sb.toString()
+}
+
+private fun sanitizeIntInput(raw: String, maxLength: Int = 5): String =
+    raw.filter { it.isDigit() }.take(maxLength)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,29 +117,63 @@ fun AddFoodBottomSheet(
     onLogSavedMeal: (SavedMealEntity) -> Unit,
     onToggleFoodFavorite: (Long, Boolean) -> Unit,
     onOpenCreateCustomFood: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialTab: Int = 0,
+    onQuickAddCalories: (label: String, calories: Int, proteinG: Double, carbsG: Double, fatG: Double) -> Unit = { _, _, _, _, _ -> }
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var sourceTab by remember { mutableIntStateOf(0) }
+
+    var sourceTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var search by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<FoodCategory?>(null) }
-    var selectedFoodForQty by remember { mutableStateOf<FoodItemEntity?>(null) }
+    var expandedFoodId by remember { mutableStateOf<Long?>(null) }
+    var expandedQtyText by remember { mutableStateOf("1") }
+    val sessionLoggedCounts = remember { mutableStateMapOf<Long, Int>() }
+
+    // Quick kcal state
+    var quickCaloriesText by remember { mutableStateOf("") }
+    var quickLabel by remember { mutableStateOf("") }
+    var quickProteinText by remember { mutableStateOf("") }
+    var quickCarbsText by remember { mutableStateOf("") }
+    var quickFatText by remember { mutableStateOf("") }
 
     val filteredFoods = remember(foods, search, selectedCategory) {
+        val trimmed = search.trim()
         foods.filter { f ->
-            val matchQuery = search.isBlank() || f.name.contains(search, ignoreCase = true)
+            val matchQuery = trimmed.isEmpty() || f.name.contains(trimmed, ignoreCase = true)
             val matchCat = selectedCategory == null || f.categoryEnum() == selectedCategory
             matchQuery && matchCat
-        }
+        }.sortedWith(
+            compareByDescending<FoodItemEntity> { it.isFavorite }
+                .thenByDescending { it.usageCount }
+                .thenByDescending { it.lastUsedAtMillis }
+                .thenBy { it.name.lowercase() }
+        )
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val sortedSavedMeals = remember(savedMeals) {
+        savedMeals.sortedWith(
+            compareByDescending<SavedMealEntity> { it.isFavorite }
+                .thenByDescending { it.usageCount }
+                .thenByDescending { it.lastUsedAtMillis }
+                .thenBy { it.name.lowercase() }
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = extras.cardSurface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -103,206 +181,657 @@ fun AddFoodBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Add to ${mealType.label}", style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = onOpenCreateCustomFood) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp), tint = extras.accent)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Custom Food", color = extras.accent)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Add to ${mealType.label}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (sessionLoggedCounts.isNotEmpty()) {
+                        val totalQuickLogged = sessionLoggedCounts.values.sum()
+                        Text(
+                            text = "$totalQuickLogged item${if (totalQuickLogged > 1) "s" else ""} logged",
+                            style = NumericSmallStyle,
+                            color = extras.success
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = onOpenCreateCustomFood,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp), tint = extras.accent)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Custom", color = extras.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(KinetiqSquircleSmall)
+                            .pressScaleClickable { onDismiss() },
+                        shape = KinetiqSquircleSmall,
+                        color = extras.cardSurfaceElevated,
+                        border = BorderStroke(0.5.dp, extras.subtleBorder)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Done",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
             }
 
             SegmentedPillBar(
-                options = listOf("Food Database", "Saved Meals"),
+                options = listOf("Foods", "Saved Meals", "Quick kcal"),
                 selectedIndex = sourceTab,
-                onSelect = { sourceTab = it },
+                onSelect = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    sourceTab = it
+                },
                 testTagPrefix = "add_food_source"
             )
 
-            if (sourceTab == 0) {
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Search ${foods.size} offline foods...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        label = { Text("All") }
+            when (sourceTab) {
+                0 -> {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = {
+                            Text(
+                                "Search ${foods.size} offline foods...",
+                                color = extras.textMuted
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Search, null, tint = extras.textMuted)
+                        },
+                        trailingIcon = {
+                            if (search.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { search = "" },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = extras.textMuted)
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = KinetiqSquircleMedium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = extras.cardSurfaceElevated,
+                            unfocusedContainerColor = extras.cardSurfaceElevated,
+                            focusedBorderColor = extras.accent,
+                            unfocusedBorderColor = extras.subtleBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    FoodCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text(cat.label) }
+
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FoodFilterPill(
+                            label = "All",
+                            selected = selectedCategory == null,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedCategory = null
+                            }
                         )
+                        FoodCategory.entries.forEach { cat ->
+                            FoodFilterPill(
+                                label = cat.label,
+                                selected = selectedCategory == cat,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedCategory = if (selectedCategory == cat) null else cat
+                                }
+                            )
+                        }
                     }
-                }
-                LazyColumn(
-                    modifier = Modifier.height(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filteredFoods, key = { it.id }) { food ->
-                        Surface(
+
+                    if (filteredFoods.isEmpty()) {
+                        EmptyStateCard(
+                            icon = KinetiqIcons.Nutrition,
+                            title = "No Matching Foods",
+                            subtitle = "Try another keyword or create a custom food entry.",
+                            actionLabel = "Create Custom Food",
+                            onAction = onOpenCreateCustomFood
+                        )
+                    } else {
+                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { selectedFoodForQty = food },
-                            shape = RoundedCornerShape(14.dp),
-                            color = extras.cardSurfaceElevated,
-                            border = BorderStroke(1.dp, extras.subtleBorder)
+                                .heightIn(min = 240.dp, max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(food.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "${food.servingLabel} • P ${food.proteinG.toInt()}g • C ${food.carbsG.toInt()}g • F ${food.fatG.toInt()}g",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            items(filteredFoods, key = { it.id }) { food ->
+                                val isExpanded = expandedFoodId == food.id
+                                val loggedCount = sessionLoggedCounts[food.id] ?: 0
+                                val borderCol = when {
+                                    isExpanded -> extras.accent.copy(alpha = 0.55f)
+                                    loggedCount > 0 -> extras.success.copy(alpha = 0.45f)
+                                    else -> extras.subtleBorder
                                 }
-                                Text(
-                                    "${food.calories} kcal",
-                                    style = NumericSmallStyle,
-                                    color = extras.calories
-                                )
-                                IconButton(
-                                    onClick = { onToggleFoodFavorite(food.id, food.isFavorite) },
-                                    modifier = Modifier.size(32.dp)
+
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(KinetiqSquircleMedium)
+                                        .clickable {
+                                            if (isExpanded) {
+                                                expandedFoodId = null
+                                            } else {
+                                                expandedFoodId = food.id
+                                                expandedQtyText = "1"
+                                            }
+                                        },
+                                    shape = KinetiqSquircleMedium,
+                                    color = extras.cardSurfaceElevated,
+                                    border = BorderStroke(0.5.dp, borderCol)
                                 ) {
-                                    Icon(
-                                        imageVector = if (food.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = "Favorite food",
-                                        tint = if (food.isFavorite) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = food.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (food.usageCount > 0) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = extras.cardSurface,
+                                                            border = BorderStroke(0.5.dp, extras.subtleBorder)
+                                                        ) {
+                                                            Text(
+                                                                text = "Frequent",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = extras.textMuted,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = "${food.servingLabel} • P ${food.proteinG.toInt()}g • C ${food.carbsG.toInt()}g • F ${food.fatG.toInt()}g",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extras.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            Spacer(modifier = Modifier.width(8.dp))
+
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text(
+                                                    text = "${food.calories} kcal",
+                                                    style = NumericSmallStyle,
+                                                    color = extras.calories
+                                                )
+                                                if (loggedCount > 0) {
+                                                    Text(
+                                                        text = "+$loggedCount logged",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = extras.success
+                                                    )
+                                                }
+                                            }
+
+                                            IconButton(
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onToggleFoodFavorite(food.id, food.isFavorite)
+                                                },
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (food.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    contentDescription = "Favorite food",
+                                                    tint = if (food.isFavorite) extras.accent else extras.textMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+
+                                            // 1-tap + quick-log button (48.dp hit target)
+                                            Surface(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(KinetiqSquircleSmall)
+                                                    .pressScaleClickable(scaleDown = 0.92f) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onLogFood(food, 1.0)
+                                                        sessionLoggedCounts[food.id] = (sessionLoggedCounts[food.id] ?: 0) + 1
+                                                    }
+                                                    .testTag("quick_log_food_${food.id}"),
+                                                shape = KinetiqSquircleSmall,
+                                                color = if (loggedCount > 0) extras.successContainer else extras.accentContainer,
+                                                border = BorderStroke(
+                                                    0.5.dp,
+                                                    if (loggedCount > 0) extras.success.copy(alpha = 0.5f) else extras.accent.copy(alpha = 0.45f)
+                                                )
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = if (loggedCount > 0) Icons.Rounded.Check else Icons.Rounded.Add,
+                                                        contentDescription = "Quick log 1 serving of ${food.name}",
+                                                        tint = if (loggedCount > 0) extras.success else extras.accent,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = isExpanded,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            val qty = expandedQtyText.toDoubleOrNull()?.coerceIn(0.1, 30.0) ?: 1.0
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    listOf("0.5", "1", "1.5", "2").forEach { preset ->
+                                                        val selected = expandedQtyText == preset
+                                                        Surface(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(40.dp)
+                                                                .clip(KinetiqSquircleSmall)
+                                                                .pressScaleClickable {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    expandedQtyText = preset
+                                                                },
+                                                            shape = KinetiqSquircleSmall,
+                                                            color = if (selected) extras.accentContainer else extras.cardSurface,
+                                                            border = BorderStroke(
+                                                                0.5.dp,
+                                                                if (selected) extras.accent else extras.subtleBorder
+                                                            )
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Text(
+                                                                    text = "${preset}×",
+                                                                    style = NumericSmallStyle,
+                                                                    color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    OutlinedTextField(
+                                                        value = expandedQtyText,
+                                                        onValueChange = { expandedQtyText = sanitizeDecimalInput(it, 5) },
+                                                        label = { Text("Servings") },
+                                                        textStyle = NumericSmallStyle,
+                                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                        singleLine = true,
+                                                        shape = KinetiqSquircleSmall,
+                                                        modifier = Modifier.width(108.dp)
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "${(food.calories * qty).roundToInt()} kcal",
+                                                            style = NumericMediumStyle,
+                                                            color = extras.calories
+                                                        )
+                                                        Text(
+                                                            text = "P ${(food.proteinG * qty).roundToInt()}g • C ${(food.carbsG * qty).roundToInt()}g • F ${(food.fatG * qty).roundToInt()}g",
+                                                            style = NumericSmallStyle,
+                                                            color = extras.textMuted
+                                                        )
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            onLogFood(food, qty)
+                                                            sessionLoggedCounts[food.id] = (sessionLoggedCounts[food.id] ?: 0) + 1
+                                                            expandedFoodId = null
+                                                        },
+                                                        modifier = Modifier.height(48.dp),
+                                                        shape = KinetiqSquircleSmall,
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = extras.accent,
+                                                            contentColor = extras.onAccent
+                                                        )
+                                                    ) {
+                                                        Text("Log", fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.height(380.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(savedMeals, key = { it.id }) { meal ->
-                        Surface(
+
+                1 -> {
+                    if (sortedSavedMeals.isEmpty()) {
+                        EmptyStateCard(
+                            icon = KinetiqIcons.Nutrition,
+                            title = "No Saved Meals",
+                            subtitle = "Create recipes in the Recipes tab for instant 1-tap logging."
+                        )
+                    } else {
+                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onLogSavedMeal(meal)
-                                    onDismiss()
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            color = extras.cardSurfaceElevated
+                                .heightIn(min = 240.dp, max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                            items(sortedSavedMeals, key = { it.id }) { meal ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(KinetiqSquircleMedium)
+                                        .pressScaleClickable {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLogSavedMeal(meal)
+                                            onDismiss()
+                                        },
+                                    shape = KinetiqSquircleMedium,
+                                    color = extras.cardSurfaceElevated,
+                                    border = BorderStroke(0.5.dp, extras.subtleBorder)
                                 ) {
-                                    Text(meal.name, style = MaterialTheme.typography.titleMedium)
-                                    Text("${meal.totalCalories} kcal", style = NumericSmallStyle, color = extras.calories)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = meal.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (meal.usageCount > 0) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = extras.accentContainer
+                                                    ) {
+                                                        Text(
+                                                            text = "${meal.usageCount}×",
+                                                            style = NumericSmallStyle,
+                                                            color = extras.accent,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (meal.ingredientsSummary.isNotBlank()) {
+                                                Text(
+                                                    text = meal.ingredientsSummary,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = extras.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "${meal.totalCalories} kcal • P ${meal.totalProteinG.toInt()}g • C ${meal.totalCarbsG.toInt()}g • F ${meal.totalFatG.toInt()}g",
+                                                style = NumericSmallStyle,
+                                                color = extras.calories
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Surface(
+                                            modifier = Modifier.size(48.dp),
+                                            shape = KinetiqSquircleSmall,
+                                            color = extras.accentContainer,
+                                            border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.45f))
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = "Log ${meal.name}",
+                                                    tint = extras.accent,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                if (meal.ingredientsSummary.isNotBlank()) {
-                                    Text(
-                                        meal.ingredientsSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    "P ${meal.totalProteinG.toInt()}g • C ${meal.totalCarbsG.toInt()}g • F ${meal.totalFatG.toInt()}g",
-                                    style = NumericSmallStyle,
-                                    color = extras.accent
-                                )
                             }
+                        }
+                    }
+                }
+
+                2 -> {
+                    val calVal = quickCaloriesText.toIntOrNull() ?: 0
+                    val canLog = calVal > 0
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "QUICK PRESETS",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = extras.textMuted
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(150, 300, 500).forEach { preset ->
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(KinetiqSquircleSmall)
+                                        .pressScaleClickable {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val current = quickCaloriesText.toIntOrNull() ?: 0
+                                            quickCaloriesText = (current + preset).coerceAtMost(9999).toString()
+                                        },
+                                    shape = KinetiqSquircleSmall,
+                                    color = extras.cardSurfaceElevated,
+                                    border = BorderStroke(0.5.dp, extras.subtleBorder)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "+$preset kcal",
+                                            style = NumericSmallStyle,
+                                            color = extras.accent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = quickCaloriesText,
+                            onValueChange = { quickCaloriesText = sanitizeIntInput(it, 4) },
+                            label = { Text("Calories (kcal) *") },
+                            placeholder = { Text("e.g. 420") },
+                            textStyle = NumericMediumStyle,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            trailingIcon = {
+                                if (quickCaloriesText.isNotEmpty()) {
+                                    IconButton(onClick = { quickCaloriesText = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear calories")
+                                    }
+                                }
+                            },
+                            shape = KinetiqSquircleMedium,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = extras.cardSurfaceElevated,
+                                unfocusedContainerColor = extras.cardSurfaceElevated,
+                                focusedBorderColor = extras.accent,
+                                unfocusedBorderColor = extras.subtleBorder
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = quickLabel,
+                            onValueChange = { quickLabel = it },
+                            label = { Text("Label (optional)") },
+                            placeholder = { Text("Quick Entry") },
+                            singleLine = true,
+                            shape = KinetiqSquircleMedium,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = extras.cardSurfaceElevated,
+                                unfocusedContainerColor = extras.cardSurfaceElevated,
+                                focusedBorderColor = extras.accent,
+                                unfocusedBorderColor = extras.subtleBorder
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = quickProteinText,
+                                onValueChange = { quickProteinText = sanitizeDecimalInput(it, 5) },
+                                label = { Text("Protein (g)") },
+                                textStyle = NumericSmallStyle,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                shape = KinetiqSquircleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = quickCarbsText,
+                                onValueChange = { quickCarbsText = sanitizeDecimalInput(it, 5) },
+                                label = { Text("Carbs (g)") },
+                                textStyle = NumericSmallStyle,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                shape = KinetiqSquircleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = quickFatText,
+                                onValueChange = { quickFatText = sanitizeDecimalInput(it, 5) },
+                                label = { Text("Fat (g)") },
+                                textStyle = NumericSmallStyle,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                shape = KinetiqSquircleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onQuickAddCalories(
+                                    quickLabel.trim().ifBlank { "Quick Entry" },
+                                    calVal,
+                                    quickProteinText.toDoubleOrNull() ?: 0.0,
+                                    quickCarbsText.toDoubleOrNull() ?: 0.0,
+                                    quickFatText.toDoubleOrNull() ?: 0.0
+                                )
+                                onDismiss()
+                            },
+                            enabled = canLog,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = KinetiqSquircleMedium,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = extras.accent,
+                                contentColor = extras.onAccent,
+                                disabledContainerColor = extras.cardSurfaceElevated,
+                                disabledContentColor = extras.textMuted
+                            )
+                        ) {
+                            Text(
+                                text = if (canLog) "Log $calVal kcal to ${mealType.label}" else "Log Calories",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
 
-    if (selectedFoodForQty != null) {
-        val food = selectedFoodForQty!!
-        var qtyText by remember(food.id) { mutableStateOf("1") }
-        val qty = qtyText.toDoubleOrNull()?.coerceIn(0.1, 30.0) ?: 1.0
-
-        AlertDialog(
-            onDismissRequest = { selectedFoodForQty = null },
-            title = { Text(food.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "1 serving = ${food.servingLabel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = qtyText,
-                        onValueChange = { raw -> qtyText = raw.filter { it.isDigit() || it == '.' }.take(5) },
-                        label = { Text("Servings") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("0.5", "1", "1.5", "2").forEach { preset ->
-                            FilterChip(
-                                selected = qtyText == preset,
-                                onClick = { qtyText = preset },
-                                label = { Text("${preset}×") }
-                            )
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = extras.cardSurfaceElevated
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                "${(food.calories * qty).roundToInt()} kcal",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = extras.calories
-                            )
-                            Text(
-                                "Protein ${(food.proteinG * qty).roundToInt()}g • Carbs ${(food.carbsG * qty).roundToInt()}g • Fat ${(food.fatG * qty).roundToInt()}g",
-                                style = NumericSmallStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onLogFood(food, qty)
-                        selectedFoodForQty = null
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
-                ) { Text("Log Food", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { selectedFoodForQty = null }) { Text("Cancel") }
-            }
-        )
+@Composable
+private fun FoodFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val extras = KinetiqThemeExtras.colors
+    Surface(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 38.dp)
+            .clip(KinetiqSquircleSmall)
+            .pressScaleClickable(scaleDown = 0.96f, onClick = onClick),
+        shape = KinetiqSquircleSmall,
+        color = if (selected) extras.accentContainer else extras.cardSurfaceElevated,
+        border = BorderStroke(0.5.dp, if (selected) extras.accent else extras.subtleBorder)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -312,6 +841,7 @@ fun CustomFoodDialog(
     onDismiss: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     var name by remember { mutableStateOf("") }
     var serving by remember { mutableStateOf("100 g") }
     var calories by remember { mutableStateOf("") }
@@ -320,16 +850,24 @@ fun CustomFoodDialog(
     var fat by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(FoodCategory.MEAL) }
 
+    val canSave = name.isNotBlank() && (calories.toIntOrNull() ?: -1) >= 0 && calories.isNotBlank()
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Custom Food") },
+        containerColor = extras.cardSurfaceElevated,
+        shape = KinetiqSquircleLarge,
+        title = { Text("Create Custom Food", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Food Name") },
                     singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -337,6 +875,7 @@ fun CustomFoodDialog(
                     onValueChange = { serving = it },
                     label = { Text("Serving Size (e.g., 1 bowl, 100 g)") },
                     singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -346,40 +885,59 @@ fun CustomFoodDialog(
                     FoodCategory.entries.forEach { cat ->
                         FilterChip(
                             selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat.label) }
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                category = cat
+                            },
+                            label = { Text(cat.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = extras.accentContainer,
+                                selectedLabelColor = extras.accent
+                            )
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = calories,
-                        onValueChange = { calories = it.filter { c -> c.isDigit() } },
+                        onValueChange = { calories = sanitizeIntInput(it, 5) },
                         label = { Text("kcal") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = protein,
-                        onValueChange = { protein = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Prot(g)") },
+                        onValueChange = { protein = sanitizeDecimalInput(it, 5) },
+                        label = { Text("Prot (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = carbs,
-                        onValueChange = { carbs = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Carbs(g)") },
+                        onValueChange = { carbs = sanitizeDecimalInput(it, 5) },
+                        label = { Text("Carbs (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = fat,
-                        onValueChange = { fat = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Fat(g)") },
+                        onValueChange = { fat = sanitizeDecimalInput(it, 5) },
+                        label = { Text("Fat (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -390,6 +948,7 @@ fun CustomFoodDialog(
                 onClick = {
                     val calVal = calories.toIntOrNull() ?: 0
                     if (name.isNotBlank() && calVal >= 0) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSave(
                             FoodItemEntity(
                                 name = name.trim(),
@@ -404,7 +963,12 @@ fun CustomFoodDialog(
                         )
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
+                enabled = canSave,
+                shape = KinetiqSquircleSmall,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extras.accent,
+                    contentColor = extras.onAccent
+                )
             ) { Text("Save Food", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
@@ -419,6 +983,7 @@ fun CreateRecipeDialog(
     onDismiss: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     var name by remember { mutableStateOf("") }
     var mealType by remember { mutableStateOf(MealType.LUNCH) }
     var ingredients by remember { mutableStateOf("") }
@@ -429,14 +994,20 @@ fun CreateRecipeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save Meal / Recipe") },
+        containerColor = extras.cardSurfaceElevated,
+        shape = KinetiqSquircleLarge,
+        title = { Text("Save Meal / Recipe", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Meal / Recipe Name") },
                     singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -446,8 +1017,15 @@ fun CreateRecipeDialog(
                     MealType.entries.forEach { mt ->
                         FilterChip(
                             selected = mealType == mt,
-                            onClick = { mealType = mt },
-                            label = { Text(mt.label) }
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                mealType = mt
+                            },
+                            label = { Text(mt.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = extras.accentContainer,
+                                selectedLabelColor = extras.accent
+                            )
                         )
                     }
                 }
@@ -456,37 +1034,50 @@ fun CreateRecipeDialog(
                     onValueChange = { ingredients = it },
                     label = { Text("Ingredients (e.g., 150g chicken, 200g rice)") },
                     maxLines = 2,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = calories,
-                        onValueChange = { calories = it.filter { c -> c.isDigit() } },
+                        onValueChange = { calories = sanitizeIntInput(it, 5) },
                         label = { Text("kcal") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = protein,
-                        onValueChange = { protein = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Prot(g)") },
+                        onValueChange = { protein = sanitizeDecimalInput(it, 5) },
+                        label = { Text("Prot (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = carbs,
-                        onValueChange = { carbs = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Carbs(g)") },
+                        onValueChange = { carbs = sanitizeDecimalInput(it, 5) },
+                        label = { Text("Carbs (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = fat,
-                        onValueChange = { fat = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text("Fat(g)") },
+                        onValueChange = { fat = sanitizeDecimalInput(it, 5) },
+                        label = { Text("Fat (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -496,6 +1087,7 @@ fun CreateRecipeDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank()) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSave(
                             SavedMealEntity(
                                 name = name.trim(),
@@ -509,7 +1101,12 @@ fun CreateRecipeDialog(
                         )
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
+                enabled = name.isNotBlank(),
+                shape = KinetiqSquircleSmall,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extras.accent,
+                    contentColor = extras.onAccent
+                )
             ) { Text("Save Recipe", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
@@ -526,6 +1123,7 @@ fun NutritionTargetsDialog(
     onDismiss: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     var cals by remember { mutableStateOf(profile.dailyCalorieTarget.toString()) }
     var prot by remember { mutableStateOf(profile.proteinTargetG.toString()) }
     var carbs by remember { mutableStateOf(profile.carbsTargetG.toString()) }
@@ -534,13 +1132,19 @@ fun NutritionTargetsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Daily Nutrition Targets") },
+        containerColor = extras.cardSurfaceElevated,
+        shape = KinetiqSquircleLarge,
+        title = { Text("Daily Nutrition Targets", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = extras.accentContainer
+                    shape = KinetiqSquircleSmall,
+                    color = extras.accentContainer,
+                    border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.35f))
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -548,69 +1152,94 @@ fun NutritionTargetsDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Estimated for ${profile.goalEnum().label}", style = MaterialTheme.typography.labelMedium, color = extras.accent)
                             Text(
-                                "${recommended.calories} kcal • P${recommended.proteinG}g C${recommended.carbsG}g F${recommended.fatG}g",
-                                style = NumericSmallStyle
+                                text = "Estimated for ${profile.goalEnum().label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = extras.accent
+                            )
+                            Text(
+                                text = "${recommended.calories} kcal • P${recommended.proteinG}g C${recommended.carbsG}g F${recommended.fatG}g",
+                                style = NumericSmallStyle,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        TextButton(onClick = {
-                            cals = recommended.calories.toString()
-                            prot = recommended.proteinG.toString()
-                            carbs = recommended.carbsG.toString()
-                            fat = recommended.fatG.toString()
-                        }) {
+                        TextButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                cals = recommended.calories.toString()
+                                prot = recommended.proteinG.toString()
+                                carbs = recommended.carbsG.toString()
+                                fat = recommended.fatG.toString()
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
                             Text("Apply", color = extras.accent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
                 OutlinedTextField(
                     value = cals,
-                    onValueChange = { cals = it.filter { c -> c.isDigit() } },
+                    onValueChange = { cals = sanitizeIntInput(it, 4) },
                     label = { Text("Daily Calories (kcal)") },
+                    textStyle = NumericSmallStyle,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = prot,
-                        onValueChange = { prot = it.filter { c -> c.isDigit() } },
+                        onValueChange = { prot = sanitizeIntInput(it, 4) },
                         label = { Text("Protein (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = carbs,
-                        onValueChange = { carbs = it.filter { c -> c.isDigit() } },
+                        onValueChange = { carbs = sanitizeIntInput(it, 4) },
                         label = { Text("Carbs (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = fat,
-                        onValueChange = { fat = it.filter { c -> c.isDigit() } },
+                        onValueChange = { fat = sanitizeIntInput(it, 4) },
                         label = { Text("Fat (g)") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 OutlinedTextField(
                     value = water,
-                    onValueChange = { water = it.filter { c -> c.isDigit() } },
+                    onValueChange = { water = sanitizeIntInput(it, 4) },
                     label = { Text("Daily Water Goal (ml)") },
+                    textStyle = NumericSmallStyle,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = stringResource(R.string.disclaimer_nutrition),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = extras.textMuted
                 )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onSave(
                         cals.toIntOrNull()?.coerceIn(1000, 8000) ?: profile.dailyCalorieTarget,
                         prot.toIntOrNull()?.coerceIn(30, 500) ?: profile.proteinTargetG,
@@ -619,8 +1248,14 @@ fun NutritionTargetsDialog(
                         water.toIntOrNull()?.coerceIn(500, 8000) ?: profile.waterTargetMl
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent),
-                modifier = Modifier.testTag("save_nutrition_targets_btn")
+                shape = KinetiqSquircleSmall,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extras.accent,
+                    contentColor = extras.onAccent
+                ),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("save_nutrition_targets_btn")
             ) { Text("Save Targets", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
@@ -639,6 +1274,7 @@ fun EditDietPlanMealDialog(
     onDismiss: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     var title by remember { mutableStateOf(existing?.mealTitle ?: "") }
     var ingredients by remember { mutableStateOf(existing?.ingredientsSummary ?: "") }
     var calories by remember { mutableStateOf((existing?.calories ?: 450).toString()) }
@@ -648,9 +1284,14 @@ fun EditDietPlanMealDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Plan ${mealType.label}") },
+        containerColor = extras.cardSurfaceElevated,
+        shape = KinetiqSquircleLarge,
+        title = { Text("Plan ${mealType.label}", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (savedMeals.isNotEmpty()) {
                     Text("Quick-fill from Saved Meals", style = MaterialTheme.typography.labelMedium, color = extras.accent)
                     Row(
@@ -661,6 +1302,7 @@ fun EditDietPlanMealDialog(
                             FilterChip(
                                 selected = title == sm.name,
                                 onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     title = sm.name
                                     ingredients = sm.ingredientsSummary
                                     calories = sm.totalCalories.toString()
@@ -668,7 +1310,11 @@ fun EditDietPlanMealDialog(
                                     carbs = sm.totalCarbsG.toInt().toString()
                                     fat = sm.totalFatG.toInt().toString()
                                 },
-                                label = { Text(sm.name) }
+                                label = { Text(sm.name) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = extras.accentContainer,
+                                    selectedLabelColor = extras.accent
+                                )
                             )
                         }
                     }
@@ -678,41 +1324,56 @@ fun EditDietPlanMealDialog(
                     onValueChange = { title = it },
                     label = { Text("Meal Name") },
                     singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = ingredients,
                     onValueChange = { ingredients = it },
                     label = { Text("Ingredients") },
+                    maxLines = 2,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = calories,
-                        onValueChange = { calories = it.filter { c -> c.isDigit() } },
+                        onValueChange = { calories = sanitizeIntInput(it, 5) },
                         label = { Text("kcal") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = protein,
-                        onValueChange = { protein = it.filter { c -> c.isDigit() } },
+                        onValueChange = { protein = sanitizeDecimalInput(it, 5) },
                         label = { Text("P(g)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = NumericSmallStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = carbs,
-                        onValueChange = { carbs = it.filter { c -> c.isDigit() } },
+                        onValueChange = { carbs = sanitizeDecimalInput(it, 5) },
                         label = { Text("C(g)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = NumericSmallStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = fat,
-                        onValueChange = { fat = it.filter { c -> c.isDigit() } },
+                        onValueChange = { fat = sanitizeDecimalInput(it, 5) },
                         label = { Text("F(g)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = NumericSmallStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -722,6 +1383,7 @@ fun EditDietPlanMealDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSave(
                             DietPlanDayEntity(
                                 id = "${dayOfWeek}_${mealType.name}",
@@ -737,7 +1399,12 @@ fun EditDietPlanMealDialog(
                         )
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
+                enabled = title.isNotBlank(),
+                shape = KinetiqSquircleSmall,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extras.accent,
+                    contentColor = extras.onAccent
+                )
             ) { Text("Save Meal", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {

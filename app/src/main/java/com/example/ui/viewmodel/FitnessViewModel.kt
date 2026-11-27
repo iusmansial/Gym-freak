@@ -31,21 +31,30 @@ import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.ActivityLevel
 import com.example.data.model.FitnessGoal
 import com.example.data.model.MealType
+import com.example.data.model.MuscleGroup
 import com.example.data.model.SessionStatus
+import com.example.data.model.SetType
 import com.example.data.model.ThemeMode
 import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
 import com.example.data.repository.MacroEstimate
 import com.example.data.repository.RoutineExerciseInput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 data class RestTimerState(
     val isActive: Boolean = false,
@@ -60,7 +69,9 @@ data class WorkoutCompletionSummary(
     val durationSeconds: Long,
     val setsCompleted: Int,
     val totalVolumeKg: Double,
-    val newPrCount: Int
+    val newPrCount: Int,
+    val streakDays: Int = 1,
+    val brokenPrExercises: List<String> = emptyList()
 )
 
 data class ExerciseRecord(
@@ -83,6 +94,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     val profile: StateFlow<UserProfileEntity> = repository.profileFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfileEntity())
+
+    val showOnboarding: StateFlow<Boolean> = repository.rawProfileFlow
+        .map { it != null && !it.hasCompletedOnboarding }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val exercises: StateFlow<List<ExerciseEntity>> = repository.exercisesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -153,7 +168,9 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         allWorkoutSets
     ) { sessions, sessionExercises, sets ->
         val sessionMap = sessions.associateBy { it.id }
-        val setsBySe = sets.filter { it.isCompleted }.groupBy { it.sessionExerciseId }
+        val setsBySe = sets
+            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            .groupBy { it.sessionExerciseId }
 
         val grouped = sessionExercises
             .filter { sessionMap.containsKey(it.sessionId) && !it.isSkipped }
@@ -201,9 +218,94 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
                 historyPoints = pointsByDate.entries.map { it.key to it.value }
             )
         }.sortedByDescending { it.estimated1RmKg }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val currentStreakDays: StateFlow<Int> = completedSessions
+        .map { sessions ->
+            calculateStreakDays(
+                completedDatesIso = sessions.map { it.dateIso }.toSet(),
+                todayIso = FitnessRepository.todayIso()
+            )
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val muscleVolumeThisWeek: StateFlow<Map<MuscleGroup, Int>> = combine(
+        completedSessions,
+        allSessionExercises,
+        allWorkoutSets
+    ) { sessions, sessionExercises, sets ->
+        val weekStartIso = FitnessRepository.dateIsoOffset(-6)
+        val recentSessionIds = sessions
+            .asSequence()
+            .filter { it.dateIso >= weekStartIso }
+            .map { it.id }
+            .toHashSet()
+        if (recentSessionIds.isEmpty()) return@combine emptyMap()
+
+        val workingSetsCountBySe = HashMap<Long, Int>()
+        sets.forEach { s ->
+            if (s.isCompleted && s.setTypeEnum() != SetType.WARMUP) {
+                workingSetsCountBySe[s.sessionExerciseId] =
+                    (workingSetsCountBySe[s.sessionExerciseId] ?: 0) + 1
+            }
+        }
+
+        val counts = HashMap<MuscleGroup, Int>()
+        sessionExercises.forEach { se ->
+            if (!se.isSkipped && recentSessionIds.contains(se.sessionId)) {
+                val count = workingSetsCountBySe[se.id] ?: 0
+                if (count > 0) {
+                    val mg = se.muscleEnum()
+                    counts[mg] = (counts[mg] ?: 0) + count
+                }
+            }
+        }
+        counts
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val previousPerformanceMap: StateFlow<Map<Long, String>> = combine(
+        completedSessions,
+        allSessionExercises,
+        allWorkoutSets,
+        profile
+    ) { sessions, sessionExercises, sets, userProfile ->
+        if (sessions.isEmpty() || sessionExercises.isEmpty()) return@combine emptyMap()
+        val sessionTimes = sessions.associate { it.id to it.startTimeMillis }
+        val completedSetsBySe = sets
+            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            .groupBy { it.sessionExerciseId }
+        val unit = userProfile.unitEnum()
+
+        val result = HashMap<Long, String>()
+        sessionExercises
+            .asSequence()
+            .filter { !it.isSkipped && sessionTimes.containsKey(it.sessionId) }
+            .sortedBy { sessionTimes[it.sessionId] ?: 0L }
+            .forEach { se ->
+                val bestSet = completedSetsBySe[se.id]
+                    ?.maxByOrNull { (it.weightKg ?: 0.0) * 1000 + it.actualReps }
+                    ?: return@forEach
+                val formatted = if (bestSet.weightKg != null && bestSet.weightKg > 0.0) {
+                    val w = com.example.data.model.UnitConverter.formatWeight(bestSet.weightKg, unit)
+                    "$w × ${bestSet.actualReps}"
+                } else {
+                    "${bestSet.actualReps} reps"
+                }
+                result[se.exerciseId] = formatted
+            }
+        result
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private var lastSyncedSessionId: Long? = null
+    private var activeToneGenerator: ToneGenerator? = null
+    private var toneReleaseJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -283,6 +385,22 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         repository.updateProfile(profile.value.copy(unitSystem = unitSystem.name))
     }
 
+    fun completeOnboarding(updatedProfile: UserProfileEntity, selectedTemplateId: String?) = viewModelScope.launch {
+        repository.completeOnboarding(updatedProfile, selectedTemplateId)
+        showMessage("Your Kinetiq plan is ready")
+    }
+
+    fun reopenOnboarding() = viewModelScope.launch {
+        repository.updateProfile(profile.value.copy(hasCompletedOnboarding = false))
+    }
+
+    fun applyProgramTemplate(templateId: String) = viewModelScope.launch {
+        val planId = repository.applyProgramTemplate(templateId, activate = true)
+        if (planId != null) {
+            showMessage("Program template activated")
+        }
+    }
+
     fun estimateNutritionTargets(
         age: Int,
         isMale: Boolean,
@@ -354,6 +472,13 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         showMessage("Exercise \"${exercise.name}\" saved")
     }
 
+    fun addCustomExerciseAndReturn(exercise: ExerciseEntity, onCreated: (ExerciseEntity) -> Unit) = viewModelScope.launch {
+        val id = repository.saveCustomExerciseAndReturn(exercise)
+        val created = exercise.copy(id = id)
+        showMessage("Exercise \"${exercise.name}\" saved")
+        onCreated(created)
+    }
+
     fun updateExerciseNotes(exercise: ExerciseEntity, notes: String) = viewModelScope.launch {
         repository.updateExercise(exercise.copy(notes = notes))
         showMessage("Exercise notes saved")
@@ -395,6 +520,19 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         _showLiveWorkout.value = true
     }
 
+    fun repeatWorkoutSession(sessionId: Long) = viewModelScope.launch {
+        if (activeSession.value != null) {
+            _showLiveWorkout.value = true
+            return@launch
+        }
+        val newId = repository.repeatSession(sessionId)
+        if (newId != null) {
+            _activeElapsedSeconds.value = 0L
+            _showLiveWorkout.value = true
+            showMessage("Repeated workout started")
+        }
+    }
+
     fun toggleSetCompleted(set: WorkoutSetEntity, exerciseName: String, restSeconds: Int) = viewModelScope.launch {
         val nowCompleted = !set.isCompleted
         repository.updateWorkoutSet(
@@ -417,6 +555,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    fun updateSetType(set: WorkoutSetEntity, nextType: SetType) = viewModelScope.launch {
+        repository.updateWorkoutSet(set.copy(setType = nextType.name))
+    }
+
     fun addSetToExercise(sessionExerciseId: Long, isBodyweight: Boolean) = viewModelScope.launch {
         repository.addSetToSessionExercise(sessionExerciseId, isBodyweight)
     }
@@ -429,6 +571,18 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         val session = activeSession.value ?: return@launch
         repository.addExerciseToActiveSession(session.id, exercise)
         showMessage("Added ${exercise.name}")
+    }
+
+    fun addExercisesToSession(exercises: List<ExerciseEntity>) = viewModelScope.launch {
+        if (exercises.isEmpty()) return@launch
+        val session = activeSession.value ?: return@launch
+        repository.addExercisesToActiveSession(session.id, exercises)
+        val msg = if (exercises.size == 1) {
+            "Added ${exercises.first().name}"
+        } else {
+            "Added ${exercises.size} exercises"
+        }
+        showMessage(msg)
     }
 
     fun replaceSessionExercise(sessionExercise: SessionExerciseEntity, replacement: ExerciseEntity) = viewModelScope.launch {
@@ -462,25 +616,34 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         _restTimer.value = RestTimerState()
         _showLiveWorkout.value = false
 
-        // Count newly broken PRs in this session
+        // Count newly broken PRs in this session (excluding warm-up sets)
         val currentSessionExercises = allSessionExercises.value.filter { it.sessionId == session.id && !it.isSkipped }
-        val setsBySe = allWorkoutSets.value.filter { it.isCompleted }.groupBy { it.sessionExerciseId }
-        var newPrs = 0
+        val setsBySe = allWorkoutSets.value
+            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            .groupBy { it.sessionExerciseId }
+        val brokenPrNames = mutableListOf<String>()
         currentSessionExercises.forEach { se ->
             val oldBest = priorRecords[se.exerciseId] ?: 0.0
             val sessionBest = setsBySe[se.id].orEmpty().maxOfOrNull { s ->
                 val wt = s.weightKg ?: 0.0
                 if (wt > 0.0) wt * (1.0 + s.actualReps / 30.0) else s.actualReps.toDouble()
             } ?: 0.0
-            if (sessionBest > oldBest && sessionBest > 0.0) newPrs++
+            if (sessionBest > oldBest && sessionBest > 0.0) {
+                brokenPrNames += se.exerciseName
+            }
         }
+
+        val updatedCompletedDates = (completedSessions.value.map { it.dateIso } + completed.dateIso).toSet()
+        val streakDays = calculateStreakDays(updatedCompletedDates, FitnessRepository.todayIso()).coerceAtLeast(1)
 
         _completionSummary.value = WorkoutCompletionSummary(
             routineName = completed.routineName,
             durationSeconds = completed.durationSeconds,
             setsCompleted = completed.totalSetsCompleted,
             totalVolumeKg = completed.totalVolumeKg,
-            newPrCount = newPrs
+            newPrCount = brokenPrNames.size,
+            streakDays = streakDays,
+            brokenPrExercises = brokenPrNames.distinct()
         )
     }
 
@@ -548,14 +711,27 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         }
         if (p.restTimerSound) {
             runCatching {
+                toneReleaseJob?.cancel()
+                activeToneGenerator?.release()
                 val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
+                activeToneGenerator = tg
                 tg.startTone(ToneGenerator.TONE_PROP_ACK, 180)
-                viewModelScope.launch {
+                toneReleaseJob = viewModelScope.launch {
                     delay(300L)
-                    tg.release()
+                    runCatching { tg.release() }
+                    if (activeToneGenerator === tg) {
+                        activeToneGenerator = null
+                    }
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        toneReleaseJob?.cancel()
+        runCatching { activeToneGenerator?.release() }
+        activeToneGenerator = null
     }
 
     // --- Nutrition, Diet Planner & Water ---
@@ -572,6 +748,36 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         repository.logSavedMeal(_selectedNutritionDate.value, mealType, meal)
         showMessage("Logged ${meal.name}")
     }
+
+    fun quickAddCalories(
+        dateIso: String,
+        mealType: MealType,
+        label: String,
+        calories: Int,
+        proteinG: Double = 0.0,
+        carbsG: Double = 0.0,
+        fatG: Double = 0.0
+    ) = viewModelScope.launch {
+        repository.quickAddCalories(dateIso, mealType, label, calories, proteinG, carbsG, fatG)
+        showMessage("Logged ${label.trim().ifEmpty { "Quick Add" }}")
+    }
+
+    fun quickAddCalories(
+        mealType: MealType,
+        label: String,
+        calories: Int,
+        proteinG: Double = 0.0,
+        carbsG: Double = 0.0,
+        fatG: Double = 0.0
+    ) = quickAddCalories(
+        dateIso = _selectedNutritionDate.value,
+        mealType = mealType,
+        label = label,
+        calories = calories,
+        proteinG = proteinG,
+        carbsG = carbsG,
+        fatG = fatG
+    )
 
     fun copyDietDayToSelectedDate(dayOfWeek: Int) = viewModelScope.launch {
         repository.copyDietDayToLog(dayOfWeek, _selectedNutritionDate.value)
@@ -660,21 +866,28 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // --- Helper Queries ---
-    fun previousPerformanceForExercise(exerciseId: Long): String? {
-        val completedIds = completedSessions.value.map { it.id }.toSet()
-        val lastSe = allSessionExercises.value
-            .lastOrNull { it.exerciseId == exerciseId && completedIds.contains(it.sessionId) && !it.isSkipped }
-            ?: return null
-        val bestSet = allWorkoutSets.value
-            .filter { it.sessionExerciseId == lastSe.id && it.isCompleted }
-            .maxByOrNull { (it.weightKg ?: 0.0) * 1000 + it.actualReps }
-            ?: return null
-        val unit = profile.value.unitEnum()
-        return if (bestSet.weightKg != null && bestSet.weightKg > 0.0) {
-            val w = com.example.data.model.UnitConverter.formatWeight(bestSet.weightKg, unit)
-            "$w × ${bestSet.actualReps}"
-        } else {
-            "${bestSet.actualReps} reps"
+    fun previousPerformanceForExercise(exerciseId: Long): String? =
+        previousPerformanceMap.value[exerciseId]
+
+    companion object {
+        fun calculateStreakDays(completedDatesIso: Set<String>, todayIso: String): Int {
+            if (completedDatesIso.isEmpty()) return 0
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+            val todayDate = runCatching { fmt.parse(todayIso) }.getOrNull() ?: return 0
+            val cal = Calendar.getInstance().apply { time = todayDate }
+
+            if (!completedDatesIso.contains(todayIso)) {
+                cal.add(Calendar.DAY_OF_YEAR, -1)
+                val yesterdayIso = fmt.format(cal.time)
+                if (!completedDatesIso.contains(yesterdayIso)) return 0
+            }
+
+            var streak = 0
+            while (completedDatesIso.contains(fmt.format(cal.time))) {
+                streak++
+                cal.add(Calendar.DAY_OF_YEAR, -1)
+            }
+            return streak
         }
     }
 }

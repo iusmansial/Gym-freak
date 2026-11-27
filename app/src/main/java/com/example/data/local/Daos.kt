@@ -22,7 +22,7 @@ interface UserProfileDao {
 
 @Dao
 interface ExerciseDao {
-    @Query("SELECT * FROM exercises ORDER BY isFavorite DESC, name ASC")
+    @Query("SELECT * FROM exercises ORDER BY usageCount DESC, lastUsedAtMillis DESC, isFavorite DESC, name ASC")
     fun observeAll(): Flow<List<ExerciseEntity>>
 
     @Query("SELECT * FROM exercises ORDER BY name ASC")
@@ -42,6 +42,9 @@ interface ExerciseDao {
 
     @Query("UPDATE exercises SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun setFavorite(id: Long, isFavorite: Boolean)
+
+    @Query("UPDATE exercises SET usageCount = usageCount + 1, lastUsedAtMillis = :usedAtMillis WHERE id IN (:ids)")
+    suspend fun recordUsage(ids: List<Long>, usedAtMillis: Long)
 
     @Query("DELETE FROM exercises WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -190,7 +193,7 @@ interface WorkoutSessionDao {
 
 @Dao
 interface NutritionDao {
-    @Query("SELECT * FROM food_items ORDER BY isFavorite DESC, name ASC")
+    @Query("SELECT * FROM food_items ORDER BY isFavorite DESC, usageCount DESC, lastUsedAtMillis DESC, name ASC")
     fun observeFoods(): Flow<List<FoodItemEntity>>
 
     @Query("SELECT * FROM food_items ORDER BY name ASC")
@@ -207,6 +210,9 @@ interface NutritionDao {
 
     @Query("UPDATE food_items SET isFavorite = :fav WHERE id = :id")
     suspend fun setFoodFavorite(id: Long, fav: Boolean)
+
+    @Query("UPDATE food_items SET usageCount = usageCount + 1, lastUsedAtMillis = :usedAtMillis WHERE id = :id")
+    suspend fun recordFoodUsage(id: Long, usedAtMillis: Long)
 
     @Query("DELETE FROM food_items WHERE id = :id")
     suspend fun deleteFood(id: Long)
@@ -226,7 +232,7 @@ interface NutritionDao {
     @Query("DELETE FROM meal_logs WHERE id = :id")
     suspend fun deleteMealLog(id: Long)
 
-    @Query("SELECT * FROM saved_meals ORDER BY isFavorite DESC, name ASC")
+    @Query("SELECT * FROM saved_meals ORDER BY isFavorite DESC, usageCount DESC, lastUsedAtMillis DESC, name ASC")
     fun observeSavedMeals(): Flow<List<SavedMealEntity>>
 
     @Query("SELECT * FROM saved_meals ORDER BY name ASC")
@@ -237,6 +243,9 @@ interface NutritionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavedMeals(meals: List<SavedMealEntity>)
+
+    @Query("UPDATE saved_meals SET usageCount = usageCount + 1, lastUsedAtMillis = :usedAtMillis WHERE id = :id")
+    suspend fun recordSavedMealUsage(id: Long, usedAtMillis: Long)
 
     @Delete
     suspend fun deleteSavedMeal(meal: SavedMealEntity)

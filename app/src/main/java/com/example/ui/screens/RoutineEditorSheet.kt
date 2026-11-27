@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,13 +9,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -38,17 +36,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.RoutineExerciseEntity
@@ -56,7 +59,10 @@ import com.example.data.local.WorkoutRoutineEntity
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.RoutineExerciseInput
-import com.example.ui.components.MuscleIconBadge
+import com.example.ui.components.ExercisePickerSheet
+import com.example.ui.components.KinetiqSquircleMedium
+import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.MuscleCategoryThumbnail
 import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.theme.NumericSmallStyle
 
@@ -77,18 +83,20 @@ fun RoutineEditorSheet(
     exerciseLibrary: List<ExerciseEntity>,
     unitSystem: UnitSystem,
     onSave: (name: String, focusTag: String, notes: String, items: List<RoutineExerciseInput>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCreateCustomExercise: ((ExerciseEntity, (ExerciseEntity) -> Unit) -> Unit)? = null
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val exMap = remember(exerciseLibrary) { exerciseLibrary.associateBy { it.id } }
 
     var name by remember { mutableStateOf(editingRoutine?.name ?: "") }
     var focusTag by remember { mutableStateOf(editingRoutine?.focusTag ?: "Strength") }
-    var notes by remember { mutableStateOf(editingRoutine?.notes ?: "") }
+    val notes by remember { mutableStateOf(editingRoutine?.notes ?: "") }
     var nameError by remember { mutableStateOf(false) }
 
-    var nextUid by remember { mutableStateOf(1000) }
+    var nextUid by remember { mutableIntStateOf(1000) }
     val draftItems = remember {
         mutableStateListOf<DraftRoutineExercise>().apply {
             existingRoutineExercises.sortedBy { it.orderIndex }.forEachIndexed { idx, re ->
@@ -111,11 +119,14 @@ fun RoutineEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = extras.cardSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -127,9 +138,13 @@ fun RoutineEditorSheet(
             ) {
                 Text(
                     text = if (editingRoutine == null) "Create Routine" else "Edit Routine",
-                    style = MaterialTheme.typography.headlineSmall
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close editor")
                 }
             }
@@ -146,6 +161,7 @@ fun RoutineEditorSheet(
                     { Text("Please enter a routine name") }
                 } else null,
                 singleLine = true,
+                shape = KinetiqSquircleSmall,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("routine_name_input")
@@ -156,6 +172,7 @@ fun RoutineEditorSheet(
                 onValueChange = { focusTag = it },
                 label = { Text("Focus / Split Tag (e.g., Chest • Triceps)") },
                 singleLine = true,
+                shape = KinetiqSquircleSmall,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -166,25 +183,30 @@ fun RoutineEditorSheet(
             ) {
                 Text(
                     text = "Exercises (${draftItems.size})",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 OutlinedButton(
                     onClick = { showPicker = true },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("routine_add_exercise_btn")
+                    shape = KinetiqSquircleSmall,
+                    border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.6f)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("routine_add_exercise_btn")
                 ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Exercise")
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp), tint = extras.accent)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add Exercise", color = extras.accent)
                 }
             }
 
             if (draftItems.isEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = extras.cardSurfaceElevated
+                    shape = KinetiqSquircleMedium,
+                    color = extras.cardSurfaceElevated,
+                    border = BorderStroke(0.5.dp, extras.subtleBorder)
                 ) {
                     Text(
                         text = "No exercises added yet. Tap \"Add Exercise\" to build your routine.",
@@ -203,29 +225,44 @@ fun RoutineEditorSheet(
                     itemsIndexed(draftItems, key = { _, item -> item.uid }) { index, item ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = KinetiqSquircleMedium,
                             color = extras.cardSurfaceElevated,
-                            border = BorderStroke(1.dp, extras.subtleBorder)
+                            border = BorderStroke(0.5.dp, extras.subtleBorder)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        MuscleIconBadge(muscleGroup = item.exercise.muscleEnum(), size = 32.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        MuscleCategoryThumbnail(
+                                            muscleGroup = item.exercise.muscleEnum(),
+                                            size = 38.dp,
+                                            cornerRadius = 10.dp
+                                        )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text(item.exercise.name, style = MaterialTheme.typography.titleSmall)
                                             Text(
-                                                item.exercise.muscleEnum().label,
+                                                text = item.exercise.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${item.exercise.muscleEnum().label} • ${item.exercise.equipmentEnum().label}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
-                                    Row {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {
                                                 if (index > 0) {
@@ -234,9 +271,9 @@ fun RoutineEditorSheet(
                                                 }
                                             },
                                             enabled = index > 0,
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
-                                            Icon(Icons.Rounded.ArrowUpward, "Move up", modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.ArrowUpward, "Move up", modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(
                                             onClick = {
@@ -246,15 +283,20 @@ fun RoutineEditorSheet(
                                                 }
                                             },
                                             enabled = index < draftItems.lastIndex,
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
-                                            Icon(Icons.Rounded.ArrowDownward, "Move down", modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.ArrowDownward, "Move down", modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(
                                             onClick = { draftItems.removeAt(index) },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
-                                            Icon(Icons.Rounded.DeleteOutline, "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                "Remove",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -264,33 +306,39 @@ fun RoutineEditorSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     TinyIntField(
+                                        fieldKey = "${item.uid}_sets",
                                         label = "Sets",
                                         value = item.sets,
-                                        onChange = { v -> draftItems[index] = item.copy(sets = v) },
+                                        onChange = { v -> draftItems[index] = draftItems[index].copy(sets = v) },
                                         modifier = Modifier.weight(1f)
                                     )
                                     TinyIntField(
+                                        fieldKey = "${item.uid}_reps",
                                         label = "Reps",
                                         value = item.reps,
-                                        onChange = { v -> draftItems[index] = item.copy(reps = v) },
+                                        onChange = { v -> draftItems[index] = draftItems[index].copy(reps = v) },
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (!item.exercise.isBodyweight) {
-                                        val displayVal = item.weightKg?.let { UnitConverter.displayWeightValue(it, unitSystem).toInt() } ?: 0
+                                        val displayVal = item.weightKg?.let {
+                                            UnitConverter.displayWeightValue(it, unitSystem).toInt()
+                                        } ?: 0
                                         TinyIntField(
+                                            fieldKey = "${item.uid}_wt_$unitSystem",
                                             label = unitSystem.weightUnit,
                                             value = displayVal,
                                             onChange = { v ->
                                                 val kg = if (v <= 0) null else UnitConverter.toKg(v.toDouble(), unitSystem)
-                                                draftItems[index] = item.copy(weightKg = kg)
+                                                draftItems[index] = draftItems[index].copy(weightKg = kg)
                                             },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
                                     TinyIntField(
+                                        fieldKey = "${item.uid}_rest",
                                         label = "Rest(s)",
                                         value = item.restSeconds,
-                                        onChange = { v -> draftItems[index] = item.copy(restSeconds = v) },
+                                        onChange = { v -> draftItems[index] = draftItems[index].copy(restSeconds = v) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -306,6 +354,7 @@ fun RoutineEditorSheet(
                         nameError = true
                         return@Button
                     }
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onSave(
                         name,
                         focusTag,
@@ -313,19 +362,19 @@ fun RoutineEditorSheet(
                         draftItems.map {
                             RoutineExerciseInput(
                                 exerciseId = it.exercise.id,
-                                targetSets = it.sets,
-                                targetReps = it.reps,
+                                targetSets = it.sets.coerceIn(1, 20),
+                                targetReps = it.reps.coerceIn(1, 200),
                                 targetWeightKg = if (it.exercise.isBodyweight) null else it.weightKg,
-                                restSeconds = it.restSeconds
+                                restSeconds = it.restSeconds.coerceIn(0, 600)
                             )
                         }
                     )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("routine_save_btn"),
-                shape = RoundedCornerShape(16.dp),
+                shape = KinetiqSquircleMedium,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extras.accent,
                     contentColor = extras.onAccent
@@ -337,91 +386,62 @@ fun RoutineEditorSheet(
     }
 
     if (showPicker) {
-        var search by remember { mutableStateOf("") }
-        val filtered = remember(search, exerciseLibrary) {
-            if (search.isBlank()) exerciseLibrary
-            else exerciseLibrary.filter {
-                it.name.contains(search, ignoreCase = true) ||
-                    it.muscleEnum().label.contains(search, ignoreCase = true)
-            }
-        }
-        ModalBottomSheet(onDismissRequest = { showPicker = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Select Exercise", style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Search name or muscle...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+        ExercisePickerSheet(
+            title = "Add Exercises",
+            exercises = exerciseLibrary,
+            allowMultiSelect = true,
+            onAddSingle = { ex ->
+                draftItems.add(
+                    DraftRoutineExercise(
+                        uid = nextUid++,
+                        exercise = ex,
+                        sets = ex.defaultSets,
+                        reps = ex.defaultReps,
+                        weightKg = ex.defaultWeightKg,
+                        restSeconds = ex.defaultRestSeconds
+                    )
                 )
-                LazyColumn(
-                    modifier = Modifier.height(360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filtered, key = { it.id }) { ex ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    draftItems.add(
-                                        DraftRoutineExercise(
-                                            uid = nextUid++,
-                                            exercise = ex,
-                                            sets = ex.defaultSets,
-                                            reps = ex.defaultReps,
-                                            weightKg = ex.defaultWeightKg,
-                                            restSeconds = ex.defaultRestSeconds
-                                        )
-                                    )
-                                    showPicker = false
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = extras.cardSurfaceElevated
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                MuscleIconBadge(muscleGroup = ex.muscleEnum(), size = 34.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(ex.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "${ex.muscleEnum().label} • ${ex.equipmentEnum().label}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    "${ex.defaultSets}×${ex.defaultReps}",
-                                    style = NumericSmallStyle,
-                                    color = extras.accent
-                                )
-                            }
-                        }
-                    }
+                showPicker = false
+            },
+            onAddMultiple = { selected ->
+                selected.forEach { ex ->
+                    draftItems.add(
+                        DraftRoutineExercise(
+                            uid = nextUid++,
+                            exercise = ex,
+                            sets = ex.defaultSets,
+                            reps = ex.defaultReps,
+                            weightKg = ex.defaultWeightKg,
+                            restSeconds = ex.defaultRestSeconds
+                        )
+                    )
                 }
-            }
-        }
+                showPicker = false
+            },
+            onCreateCustomExercise = onCreateCustomExercise,
+            onDismiss = { showPicker = false }
+        )
     }
 }
 
 @Composable
 private fun TinyIntField(
+    fieldKey: Any,
     label: String,
     value: Int,
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var text by remember(value) { mutableStateOf(if (value == 0) "" else value.toString()) }
+    var isFocused by remember { mutableStateOf(false) }
+    var text by remember(fieldKey) { mutableStateOf(if (value == 0) "" else value.toString()) }
+
+    LaunchedEffect(value, isFocused) {
+        if (!isFocused) {
+            val expected = if (value == 0) "" else value.toString()
+            if (text != expected) text = expected
+        }
+    }
+
     OutlinedTextField(
         value = text,
         onValueChange = { raw ->
@@ -429,10 +449,11 @@ private fun TinyIntField(
             text = digits
             onChange(digits.toIntOrNull() ?: 0)
         },
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         textStyle = NumericSmallStyle,
-        modifier = modifier
+        shape = KinetiqSquircleSmall,
+        modifier = modifier.onFocusChanged { isFocused = it.isFocused }
     )
 }

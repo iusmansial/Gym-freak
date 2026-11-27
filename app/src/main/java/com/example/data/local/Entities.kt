@@ -6,11 +6,14 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.data.model.ActivityLevel
 import com.example.data.model.Equipment
+import com.example.data.model.EquipmentAccess
+import com.example.data.model.ExperienceLevel
 import com.example.data.model.FitnessGoal
 import com.example.data.model.FoodCategory
 import com.example.data.model.MealType
 import com.example.data.model.MuscleGroup
 import com.example.data.model.SessionStatus
+import com.example.data.model.SetType
 import com.example.data.model.ThemeMode
 import com.example.data.model.UnitSystem
 
@@ -25,7 +28,7 @@ data class UserProfileEntity(
     val goal: String = FitnessGoal.BUILD_MUSCLE.name,
     val activityLevel: String = ActivityLevel.MODERATE.name,
     val unitSystem: String = UnitSystem.METRIC.name,
-    val themeMode: String = ThemeMode.DARK.name,
+    val themeMode: String = ThemeMode.OBSIDIAN_VOLT.name,
     val restTimerVibrate: Boolean = true,
     val restTimerSound: Boolean = true,
     val workoutRemindersEnabled: Boolean = false,
@@ -34,15 +37,23 @@ data class UserProfileEntity(
     val proteinTargetG: Int = 160,
     val carbsTargetG: Int = 260,
     val fatTargetG: Int = 75,
-    val waterTargetMl: Int = 2800
+    val waterTargetMl: Int = 2800,
+    val hasCompletedOnboarding: Boolean = false,
+    val experienceLevel: String = ExperienceLevel.INTERMEDIATE.name,
+    val equipmentAccess: String = EquipmentAccess.FULL_GYM.name
 ) {
     fun goalEnum(): FitnessGoal = runCatching { FitnessGoal.valueOf(goal) }.getOrDefault(FitnessGoal.MAINTAIN)
     fun activityEnum(): ActivityLevel = runCatching { ActivityLevel.valueOf(activityLevel) }.getOrDefault(ActivityLevel.MODERATE)
     fun unitEnum(): UnitSystem = runCatching { UnitSystem.valueOf(unitSystem) }.getOrDefault(UnitSystem.METRIC)
-    fun themeEnum(): ThemeMode = runCatching { ThemeMode.valueOf(themeMode) }.getOrDefault(ThemeMode.DARK)
+    fun themeEnum(): ThemeMode = ThemeMode.fromStored(themeMode)
+    fun experienceEnum(): ExperienceLevel = ExperienceLevel.fromStored(experienceLevel)
+    fun equipmentAccessEnum(): EquipmentAccess = EquipmentAccess.fromStored(equipmentAccess)
 }
 
-@Entity(tableName = "exercises")
+@Entity(
+    tableName = "exercises",
+    indices = [Index("muscleGroup")]
+)
 data class ExerciseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -56,7 +67,9 @@ data class ExerciseEntity(
     val isBodyweight: Boolean = false,
     val isFavorite: Boolean = false,
     val isCustom: Boolean = false,
-    val notes: String = ""
+    val notes: String = "",
+    val lastUsedAtMillis: Long = 0L,
+    val usageCount: Int = 0
 ) {
     fun muscleEnum(): MuscleGroup = runCatching { MuscleGroup.valueOf(muscleGroup) }.getOrDefault(MuscleGroup.FULL_BODY)
     fun equipmentEnum(): Equipment = runCatching { Equipment.valueOf(equipment) }.getOrDefault(Equipment.BODYWEIGHT)
@@ -147,7 +160,13 @@ data class WeeklyScheduleEntity(
     val routineId: Long? = null
 )
 
-@Entity(tableName = "workout_sessions")
+@Entity(
+    tableName = "workout_sessions",
+    indices = [
+        Index("dateIso"),
+        Index(value = ["status", "startTimeMillis"])
+    ]
+)
 data class WorkoutSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val routineId: Long? = null,
@@ -211,8 +230,11 @@ data class WorkoutSetEntity(
     val actualReps: Int,
     val weightKg: Double? = null,
     val isCompleted: Boolean = false,
-    val completedAtMillis: Long? = null
-)
+    val completedAtMillis: Long? = null,
+    val setType: String = SetType.WORKING.name
+) {
+    fun setTypeEnum(): SetType = SetType.fromStored(setType)
+}
 
 @Entity(tableName = "food_items")
 data class FoodItemEntity(
@@ -225,7 +247,9 @@ data class FoodItemEntity(
     val carbsG: Double,
     val fatG: Double,
     val isCustom: Boolean = false,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val lastUsedAtMillis: Long = 0L,
+    val usageCount: Int = 0
 ) {
     fun categoryEnum(): FoodCategory = runCatching { FoodCategory.valueOf(category) }.getOrDefault(FoodCategory.MEAL)
 }
@@ -258,7 +282,9 @@ data class SavedMealEntity(
     val totalCarbsG: Double,
     val totalFatG: Double,
     val ingredientsSummary: String = "",
-    val isFavorite: Boolean = true
+    val isFavorite: Boolean = true,
+    val lastUsedAtMillis: Long = 0L,
+    val usageCount: Int = 0
 ) {
     fun mealTypeEnum(): MealType = runCatching { MealType.valueOf(mealType) }.getOrDefault(MealType.LUNCH)
 }

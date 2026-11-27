@@ -66,10 +66,21 @@ enum class UnitSystem(val label: String, val weightUnit: String, val lengthUnit:
     IMPERIAL("Imperial (lb, in, oz)", "lb", "in", "oz")
 }
 
-enum class ThemeMode(val label: String) {
-    DARK("Obsidian Dark"),
-    LIGHT("Alabaster Light"),
-    SYSTEM("System Default")
+enum class ThemeMode(val label: String, val subtitle: String = "") {
+    OBSIDIAN_VOLT("Obsidian Volt", "Electric chartreuse on deep midnight"),
+    CARBON_EMBER("Carbon Ember", "Signal ember coral on matte onyx"),
+    ARCTIC_MINT("Arctic Mint", "Nordic mint on abyss slate"),
+    MIDNIGHT_COBALT("Midnight Cobalt", "Electric cobalt on indigo carbon"),
+    LIGHT("Alabaster Studio", "Editorial ivory & crisp obsidian"),
+    SYSTEM("System", "Match device dark/light");
+
+    companion object {
+        fun fromStored(raw: String?): ThemeMode {
+            if (raw.isNullOrBlank()) return OBSIDIAN_VOLT
+            if (raw.equals("DARK", ignoreCase = true)) return OBSIDIAN_VOLT
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OBSIDIAN_VOLT
+        }
+    }
 }
 
 enum class SessionStatus {
@@ -77,6 +88,40 @@ enum class SessionStatus {
     PAUSED,
     COMPLETED,
     CANCELLED
+}
+
+enum class SetType(val shortTag: String, val label: String) {
+    WORKING("W", "Working"),
+    WARMUP("WU", "Warm-up"),
+    DROP("D", "Drop Set"),
+    FAILURE("F", "To Failure");
+
+    companion object {
+        fun fromStored(raw: String?): SetType =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: WORKING
+    }
+}
+
+enum class ExperienceLevel(val label: String, val subtitle: String) {
+    BEGINNER("Beginner", "0–6 months • Guided fundamentals"),
+    INTERMEDIATE("Intermediate", "6–24 months • Progressive overload"),
+    ADVANCED("Advanced", "2+ years • High volume & intensity");
+
+    companion object {
+        fun fromStored(raw: String?): ExperienceLevel =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: INTERMEDIATE
+    }
+}
+
+enum class EquipmentAccess(val label: String, val subtitle: String) {
+    FULL_GYM("Full Gym", "Barbells, cables, machines & dumbbells"),
+    DUMBBELLS_HOME("Home Dumbbells", "Dumbbells, bench & bodyweight"),
+    BODYWEIGHT_ONLY("Bodyweight", "Zero equipment calisthenics");
+
+    companion object {
+        fun fromStored(raw: String?): EquipmentAccess =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FULL_GYM
+    }
 }
 
 object UnitConverter {

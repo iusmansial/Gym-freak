@@ -18,6 +18,9 @@ import com.example.data.local.WeeklyScheduleEntity
 import com.example.data.local.WorkoutRoutineEntity
 import com.example.data.local.WorkoutSessionEntity
 import com.example.data.local.WorkoutSetEntity
+import com.example.data.model.EquipmentAccess
+import com.example.data.model.ExperienceLevel
+import com.example.data.model.SetType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -33,7 +36,7 @@ class BackupManager(
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
         root.put("app", "Kinetiq")
-        root.put("schemaVersion", 1)
+        root.put("schemaVersion", 3)
         root.put("exportedAtMillis", System.currentTimeMillis())
 
         db.userProfileDao().getProfileOnce()?.let { p ->
@@ -56,6 +59,9 @@ class BackupManager(
                 put("carbsTargetG", p.carbsTargetG)
                 put("fatTargetG", p.fatTargetG)
                 put("waterTargetMl", p.waterTargetMl)
+                put("hasCompletedOnboarding", p.hasCompletedOnboarding)
+                put("experienceLevel", p.experienceLevel)
+                put("equipmentAccess", p.equipmentAccess)
             })
         }
 
@@ -75,6 +81,8 @@ class BackupManager(
                     put("isFavorite", e.isFavorite)
                     put("isCustom", e.isCustom)
                     put("notes", e.notes)
+                    put("lastUsedAtMillis", e.lastUsedAtMillis)
+                    put("usageCount", e.usageCount)
                 })
             }
         })
@@ -177,6 +185,7 @@ class BackupManager(
                     put("weightKg", ws.weightKg ?: JSONObject.NULL)
                     put("isCompleted", ws.isCompleted)
                     put("completedAtMillis", ws.completedAtMillis ?: JSONObject.NULL)
+                    put("setType", ws.setType)
                 })
             }
         })
@@ -194,6 +203,8 @@ class BackupManager(
                     put("fatG", f.fatG)
                     put("isCustom", f.isCustom)
                     put("isFavorite", f.isFavorite)
+                    put("lastUsedAtMillis", f.lastUsedAtMillis)
+                    put("usageCount", f.usageCount)
                 })
             }
         })
@@ -229,6 +240,8 @@ class BackupManager(
                     put("totalFatG", m.totalFatG)
                     put("ingredientsSummary", m.ingredientsSummary)
                     put("isFavorite", m.isFavorite)
+                    put("lastUsedAtMillis", m.lastUsedAtMillis)
+                    put("usageCount", m.usageCount)
                 })
             }
         })
@@ -334,7 +347,10 @@ class BackupManager(
                     proteinTargetG = p.optInt("proteinTargetG", 160),
                     carbsTargetG = p.optInt("carbsTargetG", 260),
                     fatTargetG = p.optInt("fatTargetG", 75),
-                    waterTargetMl = p.optInt("waterTargetMl", 2800)
+                    waterTargetMl = p.optInt("waterTargetMl", 2800),
+                    hasCompletedOnboarding = p.optBoolean("hasCompletedOnboarding", true),
+                    experienceLevel = p.optString("experienceLevel", ExperienceLevel.INTERMEDIATE.name),
+                    equipmentAccess = p.optString("equipmentAccess", EquipmentAccess.FULL_GYM.name)
                 )
             )
         }
@@ -356,7 +372,9 @@ class BackupManager(
                     isBodyweight = o.optBoolean("isBodyweight", false),
                     isFavorite = o.optBoolean("isFavorite", false),
                     isCustom = o.optBoolean("isCustom", false),
-                    notes = o.optString("notes", "")
+                    notes = o.optString("notes", ""),
+                    lastUsedAtMillis = o.optLong("lastUsedAtMillis", 0L),
+                    usageCount = o.optInt("usageCount", 0)
                 )
             }
         }
@@ -479,7 +497,8 @@ class BackupManager(
                     actualReps = o.optInt("actualReps", 10),
                     weightKg = o.optNullableDouble("weightKg"),
                     isCompleted = o.optBoolean("isCompleted", false),
-                    completedAtMillis = o.optNullableLong("completedAtMillis")
+                    completedAtMillis = o.optNullableLong("completedAtMillis"),
+                    setType = o.optString("setType", SetType.WORKING.name)
                 )
             }
         }
@@ -499,7 +518,9 @@ class BackupManager(
                     carbsG = o.optDouble("carbsG", 0.0),
                     fatG = o.optDouble("fatG", 0.0),
                     isCustom = o.optBoolean("isCustom", false),
-                    isFavorite = o.optBoolean("isFavorite", false)
+                    isFavorite = o.optBoolean("isFavorite", false),
+                    lastUsedAtMillis = o.optLong("lastUsedAtMillis", 0L),
+                    usageCount = o.optInt("usageCount", 0)
                 )
             }
         }
@@ -540,7 +561,9 @@ class BackupManager(
                     totalCarbsG = o.optDouble("totalCarbsG", 0.0),
                     totalFatG = o.optDouble("totalFatG", 0.0),
                     ingredientsSummary = o.optString("ingredientsSummary", ""),
-                    isFavorite = o.optBoolean("isFavorite", true)
+                    isFavorite = o.optBoolean("isFavorite", true),
+                    lastUsedAtMillis = o.optLong("lastUsedAtMillis", 0L),
+                    usageCount = o.optInt("usageCount", 0)
                 )
             }
         }

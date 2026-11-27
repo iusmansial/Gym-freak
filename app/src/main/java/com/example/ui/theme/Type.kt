@@ -122,7 +122,8 @@ val KinetiqTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.3.sp,
+        fontFeatureSettings = "tnum"
     )
 )
 
@@ -131,7 +132,8 @@ val NumericLargeStyle = TextStyle(
     fontWeight = FontWeight.Bold,
     fontSize = 26.sp,
     lineHeight = 30.sp,
-    letterSpacing = (-0.5).sp
+    letterSpacing = (-0.5).sp,
+    fontFeatureSettings = "tnum"
 )
 
 val NumericMediumStyle = TextStyle(
@@ -139,12 +141,14 @@ val NumericMediumStyle = TextStyle(
     fontWeight = FontWeight.SemiBold,
     fontSize = 18.sp,
     lineHeight = 22.sp,
-    letterSpacing = (-0.2).sp
+    letterSpacing = (-0.2).sp,
+    fontFeatureSettings = "tnum"
 )
 
 val NumericSmallStyle = TextStyle(
     fontFamily = MonoFontFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 13.sp,
-    lineHeight = 16.sp
+    lineHeight = 16.sp,
+    fontFeatureSettings = "tnum"
 )

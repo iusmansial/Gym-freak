@@ -1,8 +1,8 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -31,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.NumericSmallStyle
+import java.util.Locale
 
 data class ChartPoint(
     val label: String,
@@ -51,7 +51,10 @@ fun SmoothLineChart(
     LaunchedEffect(points) { appeared = true }
     val animProgress by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(650, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
         label = "line_chart_anim"
     )
 
@@ -67,12 +70,12 @@ fun SmoothLineChart(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Min ${String.format("%.1f", minVal)}$unitSuffix",
+                text = "Min ${String.format(Locale.US, "%.1f", minVal)}$unitSuffix",
                 style = NumericSmallStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Max ${String.format("%.1f", maxVal)}$unitSuffix",
+                text = "Max ${String.format(Locale.US, "%.1f", maxVal)}$unitSuffix",
                 style = NumericSmallStyle,
                 color = lineColor
             )
@@ -95,7 +98,7 @@ fun SmoothLineChart(
                     color = gridColor,
                     start = Offset(padH, y),
                     end = Offset(size.width - padH, y),
-                    strokeWidth = 1.dp.toPx()
+                    strokeWidth = 0.5.dp.toPx()
                 )
             }
 
@@ -129,11 +132,7 @@ fun SmoothLineChart(
                 }
                 drawPath(
                     path = fillPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(lineColor.copy(alpha = 0.24f), Color.Transparent),
-                        startY = padV,
-                        endY = size.height - padV
-                    )
+                    color = lineColor.copy(alpha = 0.08f)
                 )
                 drawPath(
                     path = strokePath,
@@ -143,8 +142,8 @@ fun SmoothLineChart(
             }
 
             coords.forEach { pt ->
-                drawCircle(color = lineColor, radius = 4.5.dp.toPx(), center = pt)
-                drawCircle(color = bgColor, radius = 2.2.dp.toPx(), center = pt)
+                drawCircle(color = lineColor, radius = 4.2.dp.toPx(), center = pt)
+                drawCircle(color = bgColor, radius = 2.0.dp.toPx(), center = pt)
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -180,7 +179,10 @@ fun RoundedBarChart(
     LaunchedEffect(bars) { appeared = true }
     val animProgress by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
         label = "bar_chart_anim"
     )
 
@@ -189,7 +191,7 @@ fun RoundedBarChart(
         targetValue ?: 0f,
         1f
     )
-    val trackColor = barColor.copy(alpha = 0.14f)
+    val trackColor = barColor.copy(alpha = 0.12f)
     val targetLineColor = MaterialTheme.colorScheme.outline
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -208,7 +210,7 @@ fun RoundedBarChart(
                     color = targetLineColor,
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx()
+                    strokeWidth = 0.5.dp.toPx()
                 )
             }
 

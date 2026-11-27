@@ -4,9 +4,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,8 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
@@ -34,6 +39,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,11 +78,16 @@ import com.example.data.repository.FitnessRepository
 import com.example.ui.components.ChartPoint
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KinetiqCard
-import com.example.ui.components.MuscleIconBadge
+import com.example.ui.components.KinetiqHeroCard
+import com.example.ui.components.KinetiqSquircleLarge
+import com.example.ui.components.KinetiqSquircleMedium
+import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.MuscleCategoryThumbnail
 import com.example.ui.components.RoundedBarChart
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SegmentedPillBar
 import com.example.ui.components.SmoothLineChart
+import com.example.ui.components.pressScaleClickable
 import com.example.ui.icons.KinetiqIcons
 import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.theme.NumericLargeStyle
@@ -92,17 +106,19 @@ fun ProgressScreen(
     bodyProgress: List<BodyProgressEntity>,
     personalRecords: List<ExerciseRecord>,
     onAddBodyProgress: (BodyProgressEntity, Uri?) -> Unit,
-    onDeleteBodyProgress: (Long) -> Unit
+    onDeleteBodyProgress: (Long) -> Unit,
+    muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap()
 ) {
     val extras = KinetiqThemeExtras.colors
+    val haptics = LocalHapticFeedback.current
     val unitSystem = profile.unitEnum()
     var selectedTab by remember { mutableIntStateOf(0) }
     var timeframeIdx by remember { mutableIntStateOf(0) } // 0 = Weekly, 1 = Monthly
     var showLogEntryDialog by remember { mutableStateOf(false) }
 
-    val totalWorkouts = completedSessions.size
-    val totalSets = completedSessions.sumOf { it.totalSetsCompleted }
-    val totalVolumeKg = completedSessions.sumOf { it.totalVolumeKg }
+    val totalWorkouts = remember(completedSessions) { completedSessions.size }
+    val totalSets = remember(completedSessions) { completedSessions.sumOf { it.totalSetsCompleted } }
+    val totalVolumeKg = remember(completedSessions) { completedSessions.sumOf { it.totalVolumeKg } }
 
     val cutoffIso = remember(timeframeIdx) {
         val cal = Calendar.getInstance()
@@ -133,7 +149,6 @@ fun ProgressScreen(
                 ChartPoint(fmtShort.format(cal.time).take(2), UnitConverter.displayWeightValue(vol, unitSystem).toFloat())
             }
         } else {
-            // Last 4 weeks
             (3 downTo 0).map { weekOffset ->
                 val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -(weekOffset + 1) * 7 + 1) }
                 val endCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -weekOffset * 7) }
@@ -166,14 +181,19 @@ fun ProgressScreen(
             )
             Surface(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { showLogEntryDialog = true }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(KinetiqSquircleSmall)
+                    .pressScaleClickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showLogEntryDialog = true
+                    }
                     .testTag("progress_log_body_btn"),
-                shape = RoundedCornerShape(12.dp),
-                color = extras.accentContainer
+                shape = KinetiqSquircleSmall,
+                color = extras.accentContainer,
+                border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.4f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Rounded.Add, null, tint = extras.accent, modifier = Modifier.size(18.dp))
@@ -188,7 +208,10 @@ fun ProgressScreen(
         SegmentedPillBar(
             options = listOf("Overview", "Body & Photos", "Strength"),
             selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            onSelect = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                selectedTab = it
+            },
             testTagPrefix = "progress_tab"
         )
 
@@ -200,35 +223,54 @@ fun ProgressScreen(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
+                item(key = "overview_kpis", contentType = "overview_kpis") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         StatMiniCard("Workouts", "$totalWorkouts", extras.accent, Modifier.weight(1f))
                         StatMiniCard("Sets Done", "$totalSets", extras.hydration, Modifier.weight(1f))
-                        StatMiniCard("Total PRs", "${personalRecords.size}", extras.protein, Modifier.weight(1f))
+                        StatMiniCard("Total PRs", "${personalRecords.size}", extras.success, Modifier.weight(1f))
                     }
                 }
 
-                item {
+                item(key = "overview_timeframe", contentType = "overview_timeframe") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = timeframeIdx == 0,
-                            onClick = { timeframeIdx = 0 },
-                            label = { Text("Weekly") }
-                        )
-                        FilterChip(
-                            selected = timeframeIdx == 1,
-                            onClick = { timeframeIdx = 1 },
-                            label = { Text("Monthly") }
-                        )
+                        listOf("Weekly", "Monthly").forEachIndexed { idx, label ->
+                            val selected = timeframeIdx == idx
+                            Surface(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(KinetiqSquircleSmall)
+                                    .pressScaleClickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        timeframeIdx = idx
+                                    },
+                                shape = KinetiqSquircleSmall,
+                                color = if (selected) extras.accentContainer else extras.cardSurface,
+                                border = BorderStroke(0.5.dp, if (selected) extras.accent else extras.subtleBorder)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) extras.accent else extras.textMuted
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Body Weight Chart
-                item {
-                    KinetiqCard(modifier = Modifier.fillMaxWidth()) {
+                // Body Weight Featured Hero Card
+                item(key = "body_weight_hero", contentType = "body_weight_hero") {
+                    KinetiqHeroCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        glowColor = extras.accent
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,17 +284,28 @@ fun ProgressScreen(
                                     color = extras.accent
                                 )
                             }
-                            TextButton(onClick = { showLogEntryDialog = true }) {
-                                Text("+ Weigh-in", color = extras.accent)
+                            TextButton(
+                                onClick = { showLogEntryDialog = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("+ Weigh-in", color = extras.accent, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         if (filteredWeights.isEmpty()) {
-                            Text(
-                                text = "Log your first weigh-in to start visualizing your real body weight trend.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = KinetiqSquircleSmall,
+                                color = extras.cardSurfaceElevated,
+                                border = BorderStroke(0.5.dp, extras.subtleBorder)
+                            ) {
+                                Text(
+                                    text = "Log your first weigh-in to start visualizing your body weight trend.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extras.textMuted,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
                         } else {
                             SmoothLineChart(
                                 points = filteredWeights,
@@ -264,7 +317,7 @@ fun ProgressScreen(
                 }
 
                 // Training Volume Chart
-                item {
+                item(key = "volume_chart", contentType = "volume_chart") {
                     KinetiqCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = if (timeframeIdx == 0) "7-Day Training Volume" else "4-Week Training Volume",
@@ -273,37 +326,55 @@ fun ProgressScreen(
                         Text(
                             text = "Lifetime Volume: ${UnitConverter.formatWeight(totalVolumeKg, unitSystem)}",
                             style = NumericSmallStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = extras.textMuted
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         if (completedSessions.isEmpty()) {
-                            Text(
-                                text = "Complete workouts in the Live Tracker to chart your training volume.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = KinetiqSquircleSmall,
+                                color = extras.cardSurfaceElevated,
+                                border = BorderStroke(0.5.dp, extras.subtleBorder)
+                            ) {
+                                Text(
+                                    text = "Complete workouts in the Live Tracker to chart your training volume.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extras.textMuted,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
                         } else {
                             RoundedBarChart(
                                 bars = volumeBars,
-                                barColor = extras.protein,
+                                barColor = extras.success,
                                 height = 130.dp
                             )
                         }
                     }
                 }
+
+                // Weekly Muscle Balance Card
+                item(key = "muscle_balance_card", contentType = "muscle_balance_card") {
+                    WeeklyMuscleBalanceCard(muscleVolumeThisWeek = muscleVolumeThisWeek)
+                }
             }
 
             // TAB 1: BODY MEASUREMENTS & LOCAL PHOTOS
             1 -> {
-                val latest = bodyProgress.firstOrNull()
-                val photos = bodyProgress.filter { !it.photoPath.isNullOrBlank() && File(it.photoPath!!).exists() }
+                val latest = remember(bodyProgress) { bodyProgress.firstOrNull() }
+                val photos = remember(bodyProgress) {
+                    bodyProgress.filter { !it.photoPath.isNullOrBlank() && File(it.photoPath).exists() }
+                }
 
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    item {
-                        KinetiqCard(modifier = Modifier.fillMaxWidth()) {
+                    item(key = "measurements_card", contentType = "measurements_card") {
+                        KinetiqHeroCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            glowColor = extras.hydration
+                        ) {
                             Text("Latest Measurements", style = MaterialTheme.typography.titleMedium)
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(
@@ -357,7 +428,7 @@ fun ProgressScreen(
                     }
 
                     // Private On-Device Progress Photos
-                    item {
+                    item(key = "photos_header", contentType = "section_header") {
                         SectionHeader(
                             title = "Progress Photos",
                             subtitle = stringResource(R.string.privacy_photos_note)
@@ -365,7 +436,7 @@ fun ProgressScreen(
                     }
 
                     if (photos.isEmpty()) {
-                        item {
+                        item(key = "photos_empty", contentType = "empty_state") {
                             EmptyStateCard(
                                 icon = KinetiqIcons.Progress,
                                 title = "Private Local Photo Timeline",
@@ -375,7 +446,7 @@ fun ProgressScreen(
                             )
                         }
                     } else {
-                        item {
+                        item(key = "photos_strip", contentType = "photos_strip") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -385,9 +456,9 @@ fun ProgressScreen(
                                 photos.forEach { entry ->
                                     Surface(
                                         modifier = Modifier.width(140.dp),
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = KinetiqSquircleMedium,
                                         color = extras.cardSurface,
-                                        border = BorderStroke(1.dp, extras.subtleBorder)
+                                        border = BorderStroke(0.5.dp, extras.subtleBorder)
                                     ) {
                                         Column {
                                             AsyncImage(
@@ -413,11 +484,25 @@ fun ProgressScreen(
                     }
 
                     // Check-in History
-                    if (bodyProgress.isNotEmpty()) {
-                        item {
+                    if (bodyProgress.isEmpty()) {
+                        item(key = "checkins_empty", contentType = "empty_state") {
+                            EmptyStateCard(
+                                icon = KinetiqIcons.Weight,
+                                title = "No Check-ins Logged",
+                                subtitle = "Record body weight and tape measurements to track body composition changes.",
+                                actionLabel = "Log First Check-in",
+                                onAction = { showLogEntryDialog = true }
+                            )
+                        }
+                    } else {
+                        item(key = "checkins_header", contentType = "section_header") {
                             SectionHeader(title = "Check-in History")
                         }
-                        items(bodyProgress, key = { it.id }) { entry ->
+                        items(
+                            items = bodyProgress,
+                            key = { it.id },
+                            contentType = { "checkin_row" }
+                        ) { entry ->
                             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -429,8 +514,11 @@ fun ProgressScreen(
                                         val weightTxt = entry.weightKg?.let { UnitConverter.formatWeight(it, unitSystem) } ?: "Measurements logged"
                                         Text(weightTxt, style = MaterialTheme.typography.titleMedium)
                                     }
-                                    IconButton(onClick = { onDeleteBodyProgress(entry.id) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, "Delete entry", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    IconButton(
+                                        onClick = { onDeleteBodyProgress(entry.id) },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, "Delete entry", tint = extras.textMuted)
                                     }
                                 }
                                 val parts = buildList {
@@ -440,11 +528,11 @@ fun ProgressScreen(
                                     entry.legCm?.let { add("Leg ${UnitConverter.formatLength(it, unitSystem)}") }
                                 }
                                 if (parts.isNotEmpty()) {
-                                    Text(parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
                                 }
                                 if (entry.notes.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text(entry.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(entry.notes, style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
                                 }
                             }
                         }
@@ -457,7 +545,9 @@ fun ProgressScreen(
                 var selectedPrId by remember(personalRecords) {
                     mutableStateOf(personalRecords.firstOrNull()?.exerciseId)
                 }
-                val selectedRecord = personalRecords.firstOrNull { it.exerciseId == selectedPrId } ?: personalRecords.firstOrNull()
+                val selectedRecord = remember(personalRecords, selectedPrId) {
+                    personalRecords.firstOrNull { it.exerciseId == selectedPrId } ?: personalRecords.firstOrNull()
+                }
 
                 if (personalRecords.isEmpty()) {
                     EmptyStateCard(
@@ -471,10 +561,13 @@ fun ProgressScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (selectedRecord != null) {
-                            item {
-                                KinetiqCard(modifier = Modifier.fillMaxWidth()) {
+                            item(key = "strength_hero", contentType = "strength_hero") {
+                                KinetiqHeroCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    glowColor = extras.accent
+                                ) {
                                     Text("STRENGTH PROGRESSION", style = MaterialTheme.typography.labelMedium, color = extras.accent)
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -484,19 +577,28 @@ fun ProgressScreen(
                                         personalRecords.take(8).forEach { rec ->
                                             FilterChip(
                                                 selected = rec.exerciseId == selectedRecord.exerciseId,
-                                                onClick = { selectedPrId = rec.exerciseId },
-                                                label = { Text(rec.exerciseName) }
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selectedPrId = rec.exerciseId
+                                                },
+                                                label = { Text(rec.exerciseName) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = extras.accentContainer,
+                                                    selectedLabelColor = extras.accent
+                                                )
                                             )
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(10.dp))
-                                    val chartPts = selectedRecord.historyPoints.map { (date, valKg) ->
-                                        val displayVal = if (selectedRecord.bestWeightKg > 0.0) {
-                                            UnitConverter.displayWeightValue(valKg, unitSystem).toFloat()
-                                        } else {
-                                            valKg.toFloat()
+                                    val chartPts = remember(selectedRecord, unitSystem) {
+                                        selectedRecord.historyPoints.map { (date, valKg) ->
+                                            val displayVal = if (selectedRecord.bestWeightKg > 0.0) {
+                                                UnitConverter.displayWeightValue(valKg, unitSystem).toFloat()
+                                            } else {
+                                                valKg.toFloat()
+                                            }
+                                            ChartPoint(date.takeLast(5), displayVal)
                                         }
-                                        ChartPoint(date.takeLast(5), displayVal)
                                     }
                                     SmoothLineChart(
                                         points = chartPts,
@@ -507,15 +609,24 @@ fun ProgressScreen(
                             }
                         }
 
-                        item {
+                        item(key = "pr_header", contentType = "section_header") {
                             SectionHeader(title = "Personal Records", subtitle = "Best recorded performance per lift")
                         }
 
-                        items(personalRecords, key = { it.exerciseId }) { rec ->
+                        items(
+                            items = personalRecords,
+                            key = { it.exerciseId },
+                            contentType = { "pr_row" }
+                        ) { rec ->
                             val mg = runCatching { MuscleGroup.valueOf(rec.muscleGroup) }.getOrDefault(MuscleGroup.FULL_BODY)
+                            val isSelected = selectedRecord?.exerciseId == rec.exerciseId
                             KinetiqCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                onClick = { selectedPrId = rec.exerciseId }
+                                borderColor = if (isSelected) extras.accent.copy(alpha = 0.5f) else null,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedPrId = rec.exerciseId
+                                }
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -523,14 +634,19 @@ fun ProgressScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        MuscleIconBadge(muscleGroup = mg, size = 38.dp)
+                                        MuscleCategoryThumbnail(
+                                            muscleGroup = mg,
+                                            size = 42.dp,
+                                            cornerRadius = 12.dp,
+                                            isCompleted = isSelected
+                                        )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column {
                                             Text(rec.exerciseName, style = MaterialTheme.typography.titleMedium)
                                             Text(
                                                 "${rec.totalCompletedSets} sets • ${rec.bestDateIso}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = extras.textMuted
                                             )
                                         }
                                     }
@@ -545,7 +661,7 @@ fun ProgressScreen(
                                             Text(
                                                 "Est 1RM ${UnitConverter.formatWeight(rec.estimated1RmKg, unitSystem)}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = extras.success
                                             )
                                         }
                                     }
@@ -562,6 +678,7 @@ fun ProgressScreen(
         LogBodyCheckInDialog(
             unitSystem = unitSystem,
             onSave = { entity, uri ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onAddBodyProgress(entity, uri)
                 showLogEntryDialog = false
             },
@@ -571,11 +688,155 @@ fun ProgressScreen(
 }
 
 @Composable
-private fun StatMiniCard(label: String, value: String, accentColor: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+private fun WeeklyMuscleBalanceCard(
+    muscleVolumeThisWeek: Map<MuscleGroup, Int>
+) {
+    val extras = KinetiqThemeExtras.colors
+    val groupedRows = remember(muscleVolumeThisWeek) {
+        val chest = muscleVolumeThisWeek[MuscleGroup.CHEST] ?: 0
+        val back = muscleVolumeThisWeek[MuscleGroup.BACK] ?: 0
+        val legs = (muscleVolumeThisWeek[MuscleGroup.QUADRICEPS] ?: 0) +
+            (muscleVolumeThisWeek[MuscleGroup.HAMSTRINGS] ?: 0) +
+            (muscleVolumeThisWeek[MuscleGroup.GLUTES] ?: 0) +
+            (muscleVolumeThisWeek[MuscleGroup.CALVES] ?: 0)
+        val shoulders = muscleVolumeThisWeek[MuscleGroup.SHOULDERS] ?: 0
+        val arms = (muscleVolumeThisWeek[MuscleGroup.BICEPS] ?: 0) +
+            (muscleVolumeThisWeek[MuscleGroup.TRICEPS] ?: 0) +
+            (muscleVolumeThisWeek[MuscleGroup.FOREARMS] ?: 0)
+        val core = muscleVolumeThisWeek[MuscleGroup.CORE] ?: 0
+        val cardio = muscleVolumeThisWeek[MuscleGroup.CARDIO] ?: 0
+        listOf(
+            "Chest" to chest,
+            "Back" to back,
+            "Legs" to legs,
+            "Shoulders" to shoulders,
+            "Arms" to arms,
+            "Core" to core,
+            "Cardio" to cardio
+        )
+    }
+    val totalSets = remember(groupedRows) { groupedRows.sumOf { it.second } }
+    val scaleMax = remember(groupedRows) { maxOf(10, groupedRows.maxOfOrNull { it.second } ?: 0) }
+    val zeroGroups = remember(groupedRows) { groupedRows.filter { it.second == 0 }.map { it.first } }
+
+    KinetiqCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "WEEKLY MUSCLE BALANCE",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extras.accent
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Working sets completed (last 7 days)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extras.textMuted
+                )
+            }
+            Surface(
+                shape = KinetiqSquircleSmall,
+                color = extras.cardSurfaceElevated,
+                border = BorderStroke(0.5.dp, extras.subtleBorder)
+            ) {
+                Text(
+                    text = "$totalSets sets",
+                    style = NumericSmallStyle,
+                    color = extras.accent,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            groupedRows.forEach { (groupName, sets) ->
+                val targetRatio = (sets.toFloat() / scaleMax.toFloat()).coerceIn(0f, 1f)
+                val animatedRatio by animateFloatAsState(
+                    targetValue = targetRatio,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "muscle_bar_$groupName"
+                )
+                val barColor = when {
+                    sets >= 8 -> extras.success
+                    sets > 0 -> extras.accent
+                    else -> extras.textTertiary
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = groupName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (sets > 0) MaterialTheme.colorScheme.onSurface else extras.textMuted
+                        )
+                        Text(
+                            text = if (sets == 0) "0 sets • Needs focus" else "$sets sets",
+                            style = NumericSmallStyle,
+                            color = if (sets == 0) extras.textMuted else barColor
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(extras.cardSurfaceElevated)
+                    ) {
+                        if (animatedRatio > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedRatio)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(barColor)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = KinetiqSquircleSmall,
+            color = extras.cardSurfaceElevated,
+            border = BorderStroke(0.5.dp, extras.subtleBorder)
+        ) {
+            val tipText = when {
+                totalSets == 0 -> "Complete workouts this week to track muscle balance and spot undertrained groups."
+                zeroGroups.isEmpty() -> "Balanced week — every major movement pattern has recorded working sets."
+                else -> "Balance tip: Add sets for ${zeroGroups.take(3).joinToString(", ")}${if (zeroGroups.size > 3) "..." else ""} to round out your week."
+            }
+            Text(
+                text = tipText,
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.textMuted,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatMiniCard(label: String, value: String, accentColor: Color, modifier: Modifier = Modifier) {
+    val extras = KinetiqThemeExtras.colors
     KinetiqCard(modifier = modifier) {
         Text(value, style = NumericLargeStyle, color = accentColor)
         Spacer(modifier = Modifier.height(2.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
     }
 }
 
@@ -584,11 +845,12 @@ private fun MeasurementTile(label: String, value: String, modifier: Modifier = M
     val extras = KinetiqThemeExtras.colors
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = extras.cardSurfaceElevated
+        shape = KinetiqSquircleMedium,
+        color = extras.cardSurfaceElevated,
+        border = BorderStroke(0.5.dp, extras.subtleBorder)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
             Spacer(modifier = Modifier.height(2.dp))
             Text(value, style = NumericMediumStyle, color = MaterialTheme.colorScheme.onSurface)
         }
@@ -618,46 +880,65 @@ private fun LogBodyCheckInDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Body Progress Check-in") },
+        containerColor = extras.cardSurfaceElevated,
+        shape = KinetiqSquircleLarge,
+        title = { Text("Body Progress Check-in", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = weight,
-                    onValueChange = { weight = it.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { weight = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
                     label = { Text("Weight (${unitSystem.weightUnit})") },
+                    textStyle = NumericSmallStyle,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = chest,
-                        onValueChange = { chest = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { chest = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
                         label = { Text("Chest (${unitSystem.lengthUnit})") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = waist,
-                        onValueChange = { waist = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { waist = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
                         label = { Text("Waist (${unitSystem.lengthUnit})") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = arm,
-                        onValueChange = { arm = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { arm = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
                         label = { Text("Arm (${unitSystem.lengthUnit})") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = leg,
-                        onValueChange = { leg = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { leg = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
                         label = { Text("Leg (${unitSystem.lengthUnit})") },
+                        textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -666,14 +947,18 @@ private fun LogBodyCheckInDialog(
                     onValueChange = { notes = it },
                     label = { Text("Notes (optional)") },
                     singleLine = true,
+                    shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     onClick = {
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = KinetiqSquircleSmall,
+                    border = BorderStroke(0.5.dp, extras.subtleBorder)
                 ) {
                     Icon(Icons.Rounded.AddPhotoAlternate, null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -682,7 +967,7 @@ private fun LogBodyCheckInDialog(
                 Text(
                     text = stringResource(R.string.privacy_photos_note),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = extras.textMuted
                 )
             }
         },
@@ -709,6 +994,7 @@ private fun LogBodyCheckInDialog(
                         )
                     }
                 },
+                shape = KinetiqSquircleSmall,
                 colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
             ) { Text("Save Check-in", fontWeight = FontWeight.Bold) }
         },
