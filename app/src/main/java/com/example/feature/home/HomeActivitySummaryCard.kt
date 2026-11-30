@@ -24,9 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.UnitConverter
+import com.example.core.designsystem.component.KinetiqAnimatedCounter
+import com.example.core.designsystem.component.KinetiqAnimatedMetricText
 import com.example.core.designsystem.component.KinetiqSurfaceCard
 import com.example.core.designsystem.component.MuscleCategoryThumbnail
 import com.example.core.designsystem.component.TripleActivityRings
@@ -64,23 +65,28 @@ internal fun HomeActivitySummaryCard(
                 size = 96.dp
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(KinetiqSpacing.Space8)) {
-                RingTelemetryLine(
+                RingTelemetryCounterLine(
                     icon = KinetiqIcons.Calories,
                     color = colors.accent,
                     label = "CALORIES",
-                    value = "${uiState.caloriesConsumed} / ${uiState.caloriesTarget} kcal"
+                    value = uiState.caloriesConsumed,
+                    format = { "$it / ${uiState.caloriesTarget} kcal" }
                 )
-                RingTelemetryLine(
+                RingTelemetryCounterLine(
                     icon = KinetiqIcons.WorkoutComplete,
                     color = colors.success,
                     label = "WEEK GOAL",
-                    value = "${uiState.cadenceSummary.weeklyCompletedCount} / ${uiState.cadenceSummary.weeklyTargetCount} done"
+                    value = uiState.cadenceSummary.weeklyCompletedCount,
+                    format = { "$it / ${uiState.cadenceSummary.weeklyTargetCount} done" }
                 )
-                RingTelemetryLine(
+                RingTelemetryCounterLine(
                     icon = KinetiqIcons.Water,
                     color = colors.hydration,
                     label = "HYDRATION",
-                    value = "${UnitConverter.formatWater(uiState.waterConsumedMl, uiState.unitSystem)} / ${UnitConverter.formatWater(uiState.waterTargetMl, uiState.unitSystem)}"
+                    value = uiState.waterConsumedMl,
+                    format = {
+                        "${UnitConverter.formatWater(it, uiState.unitSystem)} / ${UnitConverter.formatWater(uiState.waterTargetMl, uiState.unitSystem)}"
+                    }
                 )
             }
         }
@@ -94,19 +100,20 @@ internal fun HomeActivitySummaryCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f).padding(end = KinetiqSpacing.Space8)) {
                 Text("7-DAY VOLUME", style = type.labelMicro, color = colors.textSecondary)
-                Text(
+                KinetiqAnimatedMetricText(
                     text = UnitConverter.formatWeight(uiState.weeklyVolumeKg, uiState.unitSystem),
-                    style = type.metricRow,
+                    style = type.metricHero,
                     color = colors.textPrimary
                 )
             }
             val totalSets7d = uiState.weeklyMuscleFocus.sumOf { it.workingSets }
-            Text(
-                text = if (totalSets7d > 0) "$totalSets7d working sets" else "0 working sets",
+            KinetiqAnimatedCounter(
+                value = totalSets7d,
                 style = type.metricMicro,
-                color = if (totalSets7d > 0) colors.onAccentContainer else colors.textSecondary
+                color = if (totalSets7d > 0) colors.onAccentContainer else colors.textSecondary,
+                format = { if (it > 0) "$it working sets" else "0 working sets" }
             )
         }
 
@@ -150,11 +157,12 @@ internal fun HomeActivitySummaryCard(
 }
 
 @Composable
-private fun RingTelemetryLine(
+private fun RingTelemetryCounterLine(
     icon: ImageVector,
     color: Color,
     label: String,
-    value: String
+    value: Int,
+    format: (Int) -> String
 ) {
     val colors = KinetiqTheme.colors
     val type = KinetiqTheme.typography
@@ -165,12 +173,11 @@ private fun RingTelemetryLine(
         Spacer(modifier = Modifier.width(KinetiqSpacing.Space8))
         Column {
             Text(label, style = type.labelMicro, color = colors.textSecondary, maxLines = 1)
-            Text(
-                value,
+            KinetiqAnimatedCounter(
+                value = value,
                 style = type.metricMicro.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                format = format
             )
         }
     }

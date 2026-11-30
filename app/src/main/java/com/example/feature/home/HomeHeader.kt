@@ -26,12 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.KinetiqHapticEvent
+import com.example.core.designsystem.component.KinetiqAnimatedCounter
 import com.example.core.designsystem.component.kinetiqPressClickable
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 import com.example.core.designsystem.theme.LocalKinetiqHaptics
 
-/** Sub-3s glanceable Home header: date kicker, athlete greeting, compassionate streak & offline/kit pills. */
+/** Sub-3s glanceable Home header: date kicker, editorial DM Sans headline, animated streak & offline pills. */
 @Composable
 internal fun HomeHeader(
     uiState: HomeUiState,
@@ -119,16 +120,22 @@ internal fun HomeHeader(
                     if (hasActiveStreak) colors.accent else colors.borderHairline
                 )
             ) {
-                Text(
-                    text = if (hasActiveStreak) {
-                        "${streak}d streak • ${uiState.cadenceSummary.adherencePercent}% wk"
-                    } else {
-                        uiState.cadenceSummary.statusLine
-                    },
-                    style = type.metricMicro,
-                    color = if (hasActiveStreak) colors.onAccentContainer else colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = KinetiqSpacing.Space8, vertical = 4.dp)
-                )
+                if (hasActiveStreak) {
+                    KinetiqAnimatedCounter(
+                        value = streak,
+                        style = type.metricMicro,
+                        color = colors.onAccentContainer,
+                        format = { "${it}d streak • ${uiState.cadenceSummary.adherencePercent}% wk" },
+                        modifier = Modifier.padding(horizontal = KinetiqSpacing.Space8, vertical = 4.dp)
+                    )
+                } else {
+                    Text(
+                        text = uiState.cadenceSummary.statusLine,
+                        style = type.metricMicro,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = KinetiqSpacing.Space8, vertical = 4.dp)
+                    )
+                }
             }
 
             Surface(

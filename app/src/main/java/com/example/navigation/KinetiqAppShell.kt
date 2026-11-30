@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,9 +48,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.common.KinetiqHapticEvent
 import com.example.core.designsystem.component.KinetiqBottomNavBar
+import com.example.core.designsystem.motion.KinetiqMotion
 import com.example.core.designsystem.preview.DesignKitPreviewScreen
 import com.example.core.designsystem.theme.KinetiqDesignTheme
-import com.example.core.designsystem.theme.KinetiqMotion
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 import com.example.core.designsystem.theme.LocalKinetiqHaptics
@@ -181,6 +184,7 @@ fun KinetiqAppShell(
                                     }
                                 }
                             ) { innerPadding ->
+                                val layoutDir = LocalLayoutDirection.current
                                 KinetiqNavHost(
                                     navController = navController,
                                     appContainer = appContainer,
@@ -189,7 +193,14 @@ fun KinetiqAppShell(
                                     onOpenLiveWorkout = shellViewModel::openLiveOverlay,
                                     onOpenDesignKit = shellViewModel::openDesignKitPreview,
                                     onShowMessage = shellViewModel::showMessage,
-                                    modifier = Modifier.fillMaxSize().padding(innerPadding)
+                                    bottomChromePadding = innerPadding.calculateBottomPadding(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(
+                                            top = innerPadding.calculateTopPadding(),
+                                            start = innerPadding.calculateStartPadding(layoutDir),
+                                            end = innerPadding.calculateEndPadding(layoutDir)
+                                        )
                                 )
                             }
                         }

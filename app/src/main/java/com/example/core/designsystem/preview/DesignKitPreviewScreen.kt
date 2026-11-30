@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.common.AndroidHapticController
 import com.example.core.designsystem.component.ConfirmActionDialog
 import com.example.core.designsystem.component.KinetiqChip
+import com.example.core.designsystem.component.kinetiqAmbientWash
 import com.example.core.designsystem.theme.KinetiqDesignTheme
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
@@ -74,6 +75,7 @@ fun DesignKitPreviewScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.canvas)
+                .kinetiqAmbientWash(accentTint = colors.ambientAccent, slateTint = colors.ambientSlate)
                 .statusBarsPadding()
         ) {
             Surface(

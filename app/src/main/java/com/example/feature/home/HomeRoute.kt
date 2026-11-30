@@ -2,6 +2,8 @@ package com.example.feature.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.di.AppContainer
@@ -16,7 +18,8 @@ fun HomeRoute(
     onNavigateToNutrition: () -> Unit,
     onNavigateToProgress: () -> Unit,
     onOpenDesignKit: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    bottomChromePadding: Dp = 0.dp
 ) {
     val vm: HomeViewModel = viewModel(
         factory = ViewModelFactories.create {
@@ -40,6 +43,7 @@ fun HomeRoute(
         onNavigateToWorkouts = onNavigateToWorkouts,
         onNavigateToNutrition = onNavigateToNutrition,
         onNavigateToProgress = onNavigateToProgress,
-        onOpenDesignKit = onOpenDesignKit
+        onOpenDesignKit = onOpenDesignKit,
+        bottomChromePadding = bottomChromePadding
     )
 }

@@ -2,20 +2,33 @@ package com.example.feature.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.component.kinetiqAmbientWash
+import com.example.core.designsystem.motion.kinetiqStaggeredEntrance
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 
 /**
  * Stateless Kinetiq v3 Glanceable Home Screen.
- * Separates upper-60% scrollable telemetry from the lower-40% thumb-zone action dock.
+ * Cards scroll continuously behind the frosted translucent [HomeThumbDock] and [KinetiqBottomNavBar],
+ * anchored with a restrained top-radial atmospheric wash and 35ms GPU staggered card entrances.
  */
 @Composable
 fun HomeScreen(
@@ -30,37 +43,49 @@ fun HomeScreen(
     onNavigateToNutrition: () -> Unit,
     onNavigateToProgress: () -> Unit,
     onOpenDesignKit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomChromePadding: Dp = 0.dp
 ) {
     val colors = KinetiqTheme.colors
+    val density = LocalDensity.current
+    var dockHeightPx by remember { mutableIntStateOf(0) }
+    val dockHeightDp = if (dockHeightPx > 0) with(density) { dockHeightPx.toDp() } else 148.dp
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
+            .kinetiqAmbientWash(
+                accentTint = colors.ambientAccent,
+                slateTint = colors.ambientSlate,
+                heightFraction = 0.44f
+            )
             .testTag("home_screen")
     ) {
         LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = KinetiqSpacing.ScreenHorizontal,
                 end = KinetiqSpacing.ScreenHorizontal,
                 top = KinetiqSpacing.Space16,
-                bottom = KinetiqSpacing.Space16
+                bottom = bottomChromePadding + dockHeightDp + KinetiqSpacing.Space16
             ),
             verticalArrangement = Arrangement.spacedBy(KinetiqSpacing.Space16)
         ) {
             item(key = "home_header", contentType = "home_header") {
-                HomeHeader(uiState = uiState, onOpenDesignKit = onOpenDesignKit)
+                HomeHeader(
+                    uiState = uiState,
+                    onOpenDesignKit = onOpenDesignKit,
+                    modifier = Modifier.kinetiqStaggeredEntrance(index = 0)
+                )
             }
 
             item(key = "home_week_strip", contentType = "home_week_strip") {
                 WeekCadenceStrip(
                     cadence = uiState.cadenceSummary,
                     selectedDow = uiState.selectedDow,
-                    onSelectDow = onSelectDow
+                    onSelectDow = onSelectDow,
+                    modifier = Modifier.kinetiqStaggeredEntrance(index = 1)
                 )
             }
 
@@ -68,7 +93,8 @@ fun HomeScreen(
                 item(key = "home_active_session", contentType = "home_active_session") {
                     ActiveSessionHomeBanner(
                         session = uiState.activeSession,
-                        onResume = onResumeActive
+                        onResume = onResumeActive,
+                        modifier = Modifier.kinetiqStaggeredEntrance(index = 2)
                     )
                 }
             }
@@ -77,21 +103,24 @@ fun HomeScreen(
                 TodayWorkoutHeroCard(
                     uiState = uiState,
                     onResetToToday = { onSelectDow(uiState.todayDow) },
-                    onNavigateToWorkouts = onNavigateToWorkouts
+                    onNavigateToWorkouts = onNavigateToWorkouts,
+                    modifier = Modifier.kinetiqStaggeredEntrance(index = 3)
                 )
             }
 
             item(key = "home_activity_summary", contentType = "home_activity_summary") {
                 HomeActivitySummaryCard(
                     uiState = uiState,
-                    onNavigateToProgress = onNavigateToProgress
+                    onNavigateToProgress = onNavigateToProgress,
+                    modifier = Modifier.kinetiqStaggeredEntrance(index = 4)
                 )
             }
 
             item(key = "home_nutrition_summary", contentType = "home_nutrition_summary") {
                 HomeNutritionCard(
                     uiState = uiState,
-                    onNavigateToNutrition = onNavigateToNutrition
+                    onNavigateToNutrition = onNavigateToNutrition,
+                    modifier = Modifier.kinetiqStaggeredEntrance(index = 5)
                 )
             }
         }
@@ -102,7 +131,11 @@ fun HomeScreen(
             onResumeActive = onResumeActive,
             onQuickWorkout = onQuickWorkout,
             onRepeatLast = onRepeatLast,
-            onLogWater = onLogWater
+            onLogWater = onLogWater,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomChromePadding)
+                .onSizeChanged { dockHeightPx = it.height }
         )
     }
 }

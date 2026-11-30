@@ -27,7 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.DateUtils
 import com.example.core.common.KinetiqHapticEvent
-import com.example.core.designsystem.theme.KinetiqMotion
+import com.example.core.designsystem.motion.KinetiqMotion
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 import com.example.core.designsystem.theme.LocalKinetiqHaptics

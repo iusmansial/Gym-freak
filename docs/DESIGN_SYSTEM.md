@@ -14,10 +14,10 @@ All feature screens, components, and resources **MUST NOT** contain any of the f
 | Banned Pattern | Verified Current Codebase Violation | Mandatory Replacement |
 | :--- | :--- | :--- |
 | **Multi-Theme Rainbow Preset Sprawl** | `FitnessEnums.kt:69-84` defines 6 presets (`OBSIDIAN_VOLT`, `CARBON_EMBER`, `ARCTIC_MINT`, `MIDNIGHT_COBALT`, `LIGHT`, `SYSTEM`). `Color.kt:16-78, 133-231` and `Theme.kt:19-137` duplicate 5 palettes. `OnboardingScreen.kt:134-206` (`OnboardingSwatchPalette` / `onboardingSwatchFor`) and `ProfileScreen.kt:122-187` (`ThemeSwatchPreview` / `swatchPreviewFor`) duplicate raw swatch maps inside feature screens. | Retire all 4 dark rainbow presets (`OBSIDIAN_VOLT`, `CARBON_EMBER`, `ARCTIC_MINT`, `MIDNIGHT_COBALT`). Support **strictly 2 polarities + OS follow**: `DARK` (Obsidian Dark), `LIGHT` (Warm Paper Light), and `SYSTEM`. Map legacy stored enum strings (`"OBSIDIAN_VOLT"`, `"CARBON_EMBER"`, `"ARCTIC_MINT"`, `"MIDNIGHT_COBALT"`, `"DARK"`) cleanly to `DARK` in `ThemeMode.fromStored(...)`. |
-| **Purple / Blue / Cyan Neon Gradients** | `Color.kt:69` (`MidnightCobaltAccent = #4D8BFF`), `Color.kt:54` (`ArcticMintAccent = #2AF5A8`), and vertical metallic gradient strokes (`Brush.verticalGradient(listOf(extras.cardRimTop, extras.cardRimBottom))` in `CommonComponents.kt:108, 140` and `KinetiqApp.kt:167`). | Flat, unshaded `1.dp` hairline borders (`KinetiqTheme.colors.borderHairline`). Zero `Brush.*Gradient` anywhere in cards, borders, rings, or charts. |
-| **Diffuse Radial Ambient Glow Blobs** | `KinetiqHeroCard` (`CommonComponents.kt:131-178`) paints a corner radial halo (`Brush.radialGradient(colors = listOf(resolvedGlow, Color.Transparent), center = Offset(size.width * 0.88f, size.height * 0.14f), radius = size.maxDimension * 0.72f)`), backed by `heroGlow` (`Color.kt:127`). | Remove `KinetiqHeroCard`, `heroGlow`, `cardRimTop`, and `cardRimBottom` completely. Emphasize hero cards via typographic hierarchy, `Space16`/`Space20` breathing room, and crisp `1.dp` border emphasis (`borderAccent` when active). |
-| **Heavy Glassmorphism / Translucent Blurs** | Translucent floating overlay chrome and frosted effects. | Solid opaque hardware surfaces (`#121215` / `#1B1B1F` on Dark; `#FFFFFF` / `#ECEAE2` on Light) with zero blur shaders (`RenderEffect`) and zero alpha-washed card fills. |
-| **Drop Shadows & Floating Pill Chrome** | `KinetiqApp.kt:233-307` floats the bottom bar (`padding(horizontal = 16.dp, vertical = 10.dp)`) inside `RoundedCornerShape(28.dp)` with `shadowElevation = 10.dp`. | Enforce `0.dp` drop shadows (`shadowElevation = 0.dp`, `tonalElevation = 0.dp`) app-wide. Replace floating capsule nav with a clean docked hairline bar (`KinetiqBottomNavBar`). |
+| **Purple / Blue / Cyan Neon Gradients** | `Color.kt:69` (`MidnightCobaltAccent = #4D8BFF`), `Color.kt:54` (`ArcticMintAccent = #2AF5A8`). | Strictly Signal Orange (`#FF4D00` / `#D63B00`) + subtle monochrome anodized glass (`surfaceTop..surfaceBottom`) and `1.dp` specular light-rim brushes (`White 14% -> 3%` Dark; warm paper hairline Light). |
+| **Loud Neon Radial Blobs** | `KinetiqHeroCard` (`CommonComponents.kt:131-178`) paints loud corner halos. | Remove `KinetiqHeroCard`. Use restrained top-radial atmospheric washes (`8%–12%` opacity via cached `kinetiqAmbientWash`) behind Home & Onboarding canvas headers only. |
+| **Muddy Card Blurs / Unbounded Shaders** | Uncached or animated per-frame blur shaders washing out text legibility. | Crisp tactile glass surfaces (`#1B1C22 -> #111216` Dark; `#FFFFFF -> #F7F6F2` Light) + frosted translucent bottom chrome (`KinetiqBottomNavBar`, `HomeThumbDock` at `78%–86%` opacity with static API 31+ backing). |
+| **Drop Shadows & Floating Pill Chrome** | `KinetiqApp.kt:233-307` floats the bottom bar with `shadowElevation = 10.dp`. | Enforce `0.dp` drop shadows (`shadowElevation = 0.dp`, `tonalElevation = 0.dp`) app-wide. Replace floating capsule nav with a frosted edge-to-edge bar (`KinetiqBottomNavBar`) and GPU-sliding active glass pill. |
 | **Emoji Icons in UI** | Any emoji in headings, set tags, empty states, snackbars, or telemetry. | Uniform `1.75.dp` geometric vector icons (`KinetiqIcons`) or tabular text codes (`WU`, `D`, `F`). |
 | **Multi-Color Dashboard Noise & Hardcoded Screen Hexes** | `NutritionScreen.kt:98` hardcodes `private val OverTargetAmberRed = Color(0xFFFF4D00)`. `Theme.kt:30,60,67,97,127,150` and `Color.kt:178-179,203-204,228-229` embed literal `Color(0x...)` inside schemes. `LiveWorkoutScreen.kt:1395,1507` and `HomeScreen.kt:372` hardcode `Color.Black` on success icons. `BarbellPlateCalculatorSheet.kt:96-101, 342-408` scatters raw `Color(0x...)` hexes in UI composables. | Zero `Color(0x...)`, `Color.Black`, or `Color.White` inside `feature/*` screens. Every semantic color resolves from `KinetiqTheme.colors`; standard IWF competition plate colors live in `PlatePalette` inside `core/designsystem/theme/`. |
 | **Unstyled Material 3 Tonal Pills & Stock Controls** | Unstyled stock `FilterChip` (`ProfileScreen.kt:1071`, `ProgressScreen.kt:578`, `NutritionDialogs.kt:886,1018,1302`), stock `Switch` (`ProfileScreen.kt:1022`), and stock `AlertDialog` defaults (`CommonComponents.kt:553`). | Use `KinetiqChip`, `KinetiqToggle`, `KinetiqSurfaceCard`, and `KinetiqModalSheet` / `KinetiqDialog` bound strictly to `KinetiqColorScheme`. |
@@ -69,6 +69,11 @@ Electric Volt Lime (`#D4FF00` in v2.0 `colors.xml` / `#C9FF2E` in `ObsidianVoltA
 | `hydration` | Water intake ring, bars, and quick-add chips | `#7E95AD` (Titanium Steel) | `#475569` (Slate Steel) |
 | `hydrationContainer` | Water chip background | `#151E28` | `#E6ECF2` |
 | `onHydrationContainer` | Water chip text | `#7E95AD` | `#334155` |
+| `surfaceTop` / `surfaceBottom` | Vertical glass card gradient stops | `#1B1C22` → `#111216` | `#FFFFFF` → `#F7F6F2` |
+| `specularTop` / `specularBottom` | `1.dp` directional specular light-rim brush | `White 14%` → `White 3%` | `#FFFFFF` → `#D5D2C7` |
+| `chromeGlass` / `chromeSpecularTop` | Frosted bottom dock & nav bar fill + top rim | `80% #0D0E12` / `White 14%` | `85% #FAF9F5` / `#DEDCD3` |
+| `accentTop` / `accentBottom` | Primary CTA sheen gradient + top inner rim | `#FF5E14` → `#E03E00` | `#E54500` → `#C23200` |
+| `ambientAccent` / `ambientSlate` | Top-radial canvas header atmospheric wash | `11% #FF4D00` / `11% #64748B` | `8% #D63B00` / `8% #94A3B8` |
 
 ### 2.3 Telemetry, Macro & Destructive Separation Grammar
 
@@ -134,43 +139,32 @@ Electric Volt Lime (`#D4FF00` in v2.0 `colors.xml` / `#C9FF2E` in `ObsidianVoltA
 
 ## 3. Typography & Tabular Numerals (`tnum`)
 
-### 3.1 Verified `Type.kt` & Font Binary Defect
+### 3.1 Athletic Editorial Font Stack (Static Offline TTFs)
 
-Binary SFNT inspection of `app/src/main/res/font/` confirms a critical rendering bug in current `Type.kt:11-30`:
-
-| Bundled File | File Size | `fvar` Table (Variable Axes) | `OS/2.usWeightClass` | Current `Type.kt` Mapping |
-| :--- | :---: | :---: | :---: | :--- |
-| `plus_jakarta_sans.ttf` | 29,468 B | `false` (Static) | `400` (Regular) | Mapped to `400`, `500`, `600`, `700` |
-| `inter.ttf` | 66,592 B | `false` (Static) | `400` (Regular) | Mapped to `400`, `500`, `600`, `700` |
-| `jetbrains_mono.ttf` | 57,404 B | `false` (Static) | `400` (Regular) | Mapped to `400`, `500`, `600`, `700` |
-
-Because all 3 TTFs are static Regular (`400`) binaries lacking variable `wght` axes, Compose silently collapses `FontWeight.Medium`, `FontWeight.SemiBold`, and `FontWeight.Bold` down to Regular (`400`) — destroying visual hierarchy across headings, hero metrics, and `GymSetRow` digits.
-
-**Mandatory Remediation:**
-1. Bundle explicit static weight TTFs under `app/src/main/res/font/` (preferred over `FontVariation.Settings` because `minSdk = 24`, whereas Compose `FontVariation.Settings` requires API 26+):
-   - `plus_jakarta_sans_600.ttf` (`SemiBold`), `plus_jakarta_sans_700.ttf` (`Bold`)
-   - `inter_400.ttf` (`Regular`), `inter_500.ttf` (`Medium`), `inter_600.ttf` (`SemiBold`), `inter_700.ttf` (`Bold`)
-   - `jetbrains_mono_400.ttf` (`Regular`), `jetbrains_mono_500.ttf` (`Medium`), `jetbrains_mono_600.ttf` (`SemiBold`), `jetbrains_mono_700.ttf` (`Bold`)
-2. Wire each `FontWeight` in `DisplayFontFamily`, `BodyFontFamily`, and `MonoFontFamily` to its matching static TTF resource.
+All font weights resolve to explicit verified static SFNT `.ttf` assets under `app/src/main/res/font/` (`minSdk = 24`, zero runtime font downloads, zero synthetic weight collapse):
+- **UI & Headlines (`KinetiqDisplayFontFamily` / `KinetiqBodyFontFamily`):** `dm_sans_400.ttf`, `dm_sans_500.ttf`, `dm_sans_600.ttf`, `dm_sans_700.ttf` (`DM Sans` v17)
+- **Athletic Hero Metrics (`KinetiqAthleticFontFamily`):** `barlow_semi_condensed_600.ttf`, `barlow_semi_condensed_700.ttf` (`Barlow Semi Condensed`)
+- **Live Timers & Precision Telemetry (`KinetiqMonoFontFamily`):** `ibm_plex_mono_500.ttf`, `ibm_plex_mono_600.ttf` (`IBM Plex Mono`)
 
 ### 3.2 Authoritative Type Scale (`KinetiqTypography`)
 
-**Rule:** `fontFeatureSettings = "tnum"` is **MANDATORY** on all numeric, timer, rep, weight, calorie, macro, date-index, and chart-axis styles (`MetricHero`, `MetricRow`, `TimerDisplay`, `KeypadDigit`, `LabelMicro` when rendering numbers, and all chart/stepper labels).
+**Rule:** `fontFeatureSettings = "tnum"` is **MANDATORY** on all numeric, timer, rep, weight, calorie, macro, date-index, and chart-axis styles (`MetricHero`, `AthleticStat`, `MetricRow`, `TimerDisplay`, `KeypadDigit`, `LabelMicro`, `MetricMicro`).
 
 | Token | Role & Usage | Font Family | Weight | Size | Line Height | Tracking | `fontFeatureSettings` |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| `DisplayHero` | Onboarding hero titles, workout summary title, empty-state display | `DisplayFontFamily` (`Plus Jakarta Sans`) | `Bold` (`700`) | `32.sp` | `38.sp` | `-0.6.sp` | `"ss01"` |
-| `HeadlineSection` | Top screen titles (`Home`, `Workouts`, `Nutrition`, `Progress`, `Settings`) | `DisplayFontFamily` (`Plus Jakarta Sans`) | `Bold` (`700`) | `24.sp` | `30.sp` | `-0.4.sp` | `null` |
-| `TitleCard` | Card headers, routine titles, exercise names in `LiveExerciseCard` | `DisplayFontFamily` (`Plus Jakarta Sans`) | `SemiBold` (`600`) | `17.sp` | `22.sp` | `-0.1.sp` | `null` |
-| `BodyPrimary` | Primary sentences, coaching steps, CTA labels | `BodyFontFamily` (`Inter`) | `Normal` (`400`) / `SemiBold` on CTAs | `15.sp` | `22.sp` | `0.sp` | `null` |
-| `BodySecondary` | Descriptions, subtitles, muscle/equipment metadata | `BodyFontFamily` (`Inter`) | `Normal` (`400`) | `13.sp` | `18.sp` | `0.1.sp` | `"tnum"` |
-| `LabelMicro` | Uppercase section kickers (`TODAY`, `SET`, `REPS`, `PROTEIN`) | `BodyFontFamily` (`Inter`) | `SemiBold` (`600`) | `11.sp` | `14.sp` | `0.8.sp` | `"tnum"` |
-| `MetricHero` | Daily calorie balance, big KPI tiles, completion stats | `MonoFontFamily` (`JetBrains Mono`) | `Bold` (`700`) | `28.sp` | `32.sp` | `-0.6.sp` | `"tnum"` |
-| `MetricRow` | `GymSetRow` weight/reps input values, `LAST` column, macro totals | `MonoFontFamily` (`JetBrains Mono`) | `SemiBold` (`600`) | `16.sp` | `20.sp` | `-0.2.sp` | `"tnum"` |
-| `TimerDisplay` | Live elapsed workout clock, `RestTimerBar` countdown, `mm:ss` duration sets | `MonoFontFamily` (`JetBrains Mono`) | `Bold` (`700`) | `20.sp` | `24.sp` | `-0.3.sp` | `"tnum"` |
-| `KeypadDigit` | Plate calculator total weight, `NumericQuickBar` steppers (`+2.5`, `-2.5`) | `MonoFontFamily` (`JetBrains Mono`) | `Bold` (`700`) | `22.sp` | `26.sp` | `-0.3.sp` | `"tnum"` |
+| `DisplayHero` | Onboarding hero titles, workout summary title, empty-state display | `DM Sans` | `Bold` (`700`) | `32.sp` | `36.sp` | `-0.03.em` | `null` |
+| `HeadlineSection` | Top screen titles (`Home`, `Workouts`, `Nutrition`, `Progress`, `Settings`) | `DM Sans` | `Bold` (`700`) | `24.sp` | `29.sp` | `-0.03.em` | `null` |
+| `TitleCard` | Card headers, routine titles, exercise names in `LiveExerciseCard` | `DM Sans` | `SemiBold` (`600`) | `17.sp` | `22.sp` | `-0.03.em` | `null` |
+| `BodyPrimary` | Primary sentences, coaching steps, CTA labels | `DM Sans` | `Normal` (`400`) | `15.sp` | `21.sp` | `-0.015.em` | `null` |
+| `BodySecondary` | Descriptions, subtitles, muscle/equipment metadata | `DM Sans` | `Medium` (`500`) | `13.sp` | `18.sp` | `-0.01.em` | `"tnum"` |
+| `LabelMicro` | Uppercase section kickers (`TODAY`, `SET`, `REPS`, `PROTEIN`) | `DM Sans` | `SemiBold` (`600`) | `11.sp` | `14.sp` | `0.7.sp` | `"tnum"` |
+| `MetricHero` | 7-day volume hero, daily calorie balance, completion KPI tiles | `Barlow Semi Condensed` | `Bold` (`700`) | `34.sp` | `36.sp` | `-0.02.em` | `"tnum"` |
+| `AthleticStat` | Compact athletic hero callouts and PR delta badges | `Barlow Semi Condensed` | `SemiBold` (`600`) | `22.sp` | `25.sp` | `-0.015.em` | `"tnum"` |
+| `MetricRow` | `GymSetRow` weight/reps input values, `LAST` column, macro totals | `IBM Plex Mono` | `SemiBold` (`600`) | `15.sp` | `20.sp` | `-0.2.sp` | `"tnum"` |
+| `TimerDisplay` | Live elapsed workout clock, `RestTimerBar` countdown, `mm:ss` duration sets | `IBM Plex Mono` | `SemiBold` (`600`) | `20.sp` | `24.sp` | `-0.3.sp` | `"tnum"` |
+| `KeypadDigit` | Plate calculator total weight, `NumericQuickBar` steppers (`+2.5`, `-2.5`) | `IBM Plex Mono` | `SemiBold` (`600`) | `22.sp` | `26.sp` | `-0.3.sp` | `"tnum"` |
 
-*(Also enforce `tnum` on `NumericSmallStyle` replacement `MetricMicro` — `12.sp / 16.sp`, `MonoFontFamily`, `Medium (500)`, `fontFeatureSettings = "tnum"` — for chart axis min/max labels, week strip day numbers, and `3 × 10` target badges.)*
+*(Also enforce `tnum` on `MetricMicro` — `12.sp / 16.sp`, `IBM Plex Mono`, `Medium (500)`, `fontFeatureSettings = "tnum"` — for chart axis min/max labels, week strip day numbers, and `3 × 10` target badges.)*
 
 ---
 
@@ -200,15 +194,19 @@ Verified inspection of `app/src/main/res/drawable-nodpi/` shows:
 
 ## 5. Tactile Feedback, Micro-Animations & Haptics
 
-### 5.1 Motion Physics (`KinetiqMotion`)
+### 5.1 Motion Physics (`KinetiqMotion`, `core/designsystem/motion/`)
 
-Zero laggy bounce, zero decorative idle loops. Motion exists strictly to confirm physical hardware state transitions.
+Zero per-frame heap allocations, zero laggy decorative loops. All interactive feedback mutates GPU `graphicsLayer` properties at 120fps.
 
-| Motion Token | Spec | Duration / Physics | Applied Interactions |
+| Motion Token / Primitive | Spec | Duration / Physics | Applied Interactions |
 | :--- | :--- | :--- | :--- |
-| `StateSnap` | `tween(160, easing = FastOutSlowInEasing)` | `160ms` | Set row completion tint, nav bar active tint, chip/tab selection, border highlight |
-| `PanelTransition` | `tween(220, easing = FastOutSlowInEasing)` | `220ms` | Tab crossfades (`NavHost`), modal sheet expand/collapse, `RestTimerBar` show/hide |
-| `PressSpring` | `spring(dampingRatio = 0.85f, stiffness = 450f)` | ~`150ms` settle | `Modifier.pressScaleClickable` (`scaleDown = 0.97f` on cards/buttons/chips) |
+| `StateSnap` | `tween(160, easing = FastOutSlowInEasing)` | `160ms` | Set row completion tint, nav icon/label tint, chip/tab selection |
+| `PanelTransition` | `tween(220, easing = FastOutSlowInEasing)` | `220ms` | Modal sheet expand/collapse, `RestTimerBar` show/hide |
+| `PressSpring` / `kinetiqPressable` | `spring(dampingRatio = 0.65f, stiffness = 500f)` | `0.96f` scale | Cards, primary/secondary buttons, chips, set row badges, nav tabs |
+| `NavPillSpring` | `spring(dampingRatio = 0.72f, stiffness = 420f)` | GPU `translationX` | Sliding active translucent glass pill in `KinetiqBottomNavBar` |
+| `CounterSpring` | `spring(dampingRatio = 0.78f, stiffness = 480f)` | Vertical slide + fade | `KinetiqAnimatedCounter` (`water`, `calories`, `volume`, `streak`, `timer`) |
+| `ScreenSlideSpring` | `spring(dampingRatio = 0.84f, stiffness = 440f)` | Directional horizontal slide | `KinetiqNavHost` tab transitions & `OnboardingScreen` steps 1→3 |
+| `EntranceSpring` | `spring(dampingRatio = 0.82f, stiffness = 400f)` | `35ms` stagger | Non-blocking `kinetiqStaggeredEntrance` (`12.dp` GPU `translationY` + `alpha`) |
 | `GaugeSpring` | `spring(dampingRatio = 0.85f, stiffness = 350f)` | ~`250ms` settle | `ActivityRing`, `TripleActivityRings`, `MacroProgressBar`, chart draw-in |
 
 ### 5.2 Haptic Feedback & Vibration Cue Matrix (`KinetiqHapticEvent`)
@@ -257,16 +255,16 @@ Feature screens invoke semantic events via `LocalKinetiqHaptics.current.trigger(
 
 #### 1. `KinetiqSurfaceCard`
 - **Purpose:** Canonical container replacing `KinetiqCard` and `KinetiqHeroCard`.
-- **Spec:** `RoundedCornerShape(16.dp)`, `shadowElevation = 0.dp`, `tonalElevation = 0.dp`, fill `colors.surface` (or `colors.surfaceElevated` when `elevated = true`), border `1.dp` `borderColor ?: colors.borderHairline`, internal padding `16.dp` (`Space16`). When `onClick != null`, wraps with `pressScaleClickable(scaleDown = 0.97f)` and enforces `>= 48.dp` height.
+- **Spec:** `RoundedCornerShape(16.dp)`, `shadowElevation = 0.dp`, `tonalElevation = 0.dp`, cached vertical glass fill (`surfaceTop..surfaceBottom` or `elevatedTop..elevatedBottom`), `1.dp` specular light-rim brush (`specularTop..specularBottom` over `borderHairline`), internal padding `16.dp` (`Space16`). When `onClick != null`, wraps with `kinetiqPressable(scaleDown = 0.96f)` and enforces `>= 48.dp` height.
 
 #### 2. `KinetiqPrimaryButton` & `KinetiqSecondaryButton`
-- **Primary Spec:** Full-width or flex CTA; height `56.dp` on gym/onboarding CTAs (`48.dp` compact dialog actions); `RoundedCornerShape(12.dp)`; fill `colors.accent`, content `colors.onAccent`; `BodyPrimary` Bold (`15.sp`); `pressScaleClickable(scaleDown = 0.97f)`. Disabled fill `colors.surfaceElevated`, text `colors.textTertiary`.
-- **Secondary Spec:** Height `>= 48.dp` (`52.dp` standard); `RoundedCornerShape(12.dp)`; fill `colors.surfaceElevated`; `1.dp` `colors.borderHairline` (or `colors.accent` when highlighted); text `colors.textPrimary` / `colors.accent`.
+- **Primary Spec:** Full-width or flex CTA; height `56.dp` on gym/onboarding CTAs (`48.dp` compact dialog actions); `RoundedCornerShape(12.dp)`; vertical sheen gradient (`accentTop -> accentBottom`) + crisp inner top highlight (`accentHighlightRim`); `BodyPrimary` Bold (`15.sp`); `kinetiqPressable(scaleDown = 0.96f)`. Disabled fill `surfaceElevated -> surface`, text `textTertiary`.
+- **Secondary Spec:** Height `>= 48.dp` (`52.dp` standard); `RoundedCornerShape(12.dp)`; elevated glass panel (`elevatedTop..elevatedBottom`) + `1.dp` specular rim (or `colors.accent` when highlighted); text `colors.textPrimary` / `colors.onAccentContainer`.
 
 #### 3. `KinetiqBottomNavBar`
 - **Purpose:** Replaces the floating `shadowElevation = 10.dp` `RoundedCornerShape(28.dp)` capsule (`KinetiqApp.kt:239-307`).
-- **Spec:** Edge-to-edge docked bar (`fillMaxWidth()`, `navigationBarsPadding()`, `0.dp` shadow) with `colors.navBar` (`#0A0A0B` Dark / `#FFFFFF` Light) and a crisp `1.dp` top `HorizontalDivider(color = colors.borderHairline)`.
-- **Items (5 destinations):** Equal width (`weight(1f)`), minimum `56.dp` height × `>= 48.dp` width. `20.dp` `1.75.dp`-stroke icon + `11.sp` `LabelMicro` label (`maxLines = 1`). Active item uses `colors.accent` tint + `2.dp` top indicator bar (`24.dp` wide, `colors.accent`, `RoundedCornerShape(1.dp)`) — zero bloated tonal pill background. *(Tablet `>= 680.dp` uses docked `NavigationRail` with `1.dp` `borderHairline` vertical divider.)*
+- **Spec:** Frosted translucent docked bar (`fillMaxWidth()`, `navigationBarsPadding()`, `0.dp` shadow) using `KinetiqFrostedBackdrop` (`chromeGlass` `78%–86%` opacity, API 31+ static subtle refraction backing, crisp `1.dp` top `chromeSpecularTop` hairline) over which scrollable screens glide visibly.
+- **Items (5 destinations):** Equal width (`weight(1f)`), minimum `56.dp` height × `>= 48.dp` width. `20.dp` `1.75.dp`-stroke icon + `11.sp` `LabelMicro` label (`maxLines = 1`). Active item features a GPU-translated translucent glass pill (`chromePill` + `chromePillRim` + `2.dp` Signal Orange top jewel indicator) driven by `NavPillSpring`. *(Tablet `>= 680.dp` uses docked `NavigationRail` with `1.dp` `borderHairline` vertical divider.)*
 
 #### 4. `KinetiqModalSheet`
 - **Spec:** `ModalBottomSheet` with `RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)`, `tonalElevation = 0.dp`, container `colors.surface`, custom `36.dp × 4.dp` centered pill handle (`colors.borderHairline`, `20.dp` vertical hit wrapper), sticky header (`TitleCard` / `HeadlineSection` + `48.dp × 48.dp` Close button), `navigationBarsPadding()` + `imePadding()`.

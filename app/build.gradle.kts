@@ -52,6 +52,13 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    create("staging") {
+      initWith(getByName("release"))
+      applicationIdSuffix = null
+      isMinifyEnabled = true
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += listOf("release", "debug")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11

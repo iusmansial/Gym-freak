@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,7 +16,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.example.core.designsystem.theme.KinetiqMotion
+import com.example.core.designsystem.component.kinetiqAmbientWash
+import com.example.core.designsystem.motion.KinetiqMotion
 import com.example.core.designsystem.theme.KinetiqTheme
 import com.example.core.model.ActivityLevel
 import com.example.core.model.EquipmentAccess
@@ -83,10 +86,24 @@ fun OnboardingScreen(
     ) { innerPadding ->
         AnimatedContent(
             targetState = uiState.currentStep,
-            transitionSpec = { fadeIn(KinetiqMotion.stateSnap()) togetherWith fadeOut(KinetiqMotion.stateSnap()) },
+            transitionSpec = {
+                val forward = targetState >= initialState
+                val enter = slideInHorizontally(animationSpec = KinetiqMotion.screenSlideSpring()) {
+                    if (forward) it / 6 else -it / 6
+                } + fadeIn(animationSpec = KinetiqMotion.stateSnap())
+                val exit = slideOutHorizontally(animationSpec = KinetiqMotion.screenSlideSpring()) {
+                    if (forward) -it / 6 else it / 6
+                } + fadeOut(animationSpec = KinetiqMotion.stateSnap())
+                enter togetherWith exit
+            },
             label = "onboarding_step",
             modifier = Modifier
                 .fillMaxSize()
+                .kinetiqAmbientWash(
+                    accentTint = colors.ambientAccent,
+                    slateTint = colors.ambientSlate,
+                    heightFraction = 0.36f
+                )
                 .padding(innerPadding)
         ) { step ->
             when (step) {

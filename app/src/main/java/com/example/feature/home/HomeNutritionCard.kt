@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.component.KinetiqAnimatedCounter
 import com.example.core.designsystem.component.KinetiqSectionHeader
 import com.example.core.designsystem.component.KinetiqSurfaceCard
 import com.example.core.designsystem.component.MacroProgressBar
@@ -51,10 +52,11 @@ internal fun HomeNutritionCard(
                         if (overTarget) colors.destructive else colors.accent
                     )
                 ) {
-                    Text(
-                        text = if (overTarget) "+$delta kcal over" else "$delta kcal left",
+                    KinetiqAnimatedCounter(
+                        value = delta,
                         style = type.metricMicro,
                         color = if (overTarget) colors.onDestructiveContainer else colors.onAccentContainer,
+                        format = { if (overTarget) "+$it kcal over" else "$it kcal left" },
                         modifier = Modifier.padding(horizontal = KinetiqSpacing.Space8, vertical = 4.dp)
                     )
                 }

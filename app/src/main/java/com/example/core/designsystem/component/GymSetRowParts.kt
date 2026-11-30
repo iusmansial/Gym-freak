@@ -29,7 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.common.KinetiqHapticEvent
-import com.example.core.designsystem.theme.KinetiqMotion
+import com.example.core.designsystem.motion.KinetiqMotion
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 import com.example.core.designsystem.theme.LocalKinetiqHaptics

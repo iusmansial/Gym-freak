@@ -1,6 +1,5 @@
 package com.example.core.designsystem.component
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,21 +10,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.motion.kinetiqPressable
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 
 /**
- * Canonical opaque hardware card with `0.dp` drop/tonal shadows and crisp `1.dp` hairline border.
- * Replaces legacy `KinetiqCard` and radial-glow `KinetiqHeroCard`.
+ * Dimensional Tactile Obsidian Glass card with vertical surface gradient, 1.dp specular light-rim,
+ * `0.dp` drop shadow, and GPU press-scale physics (`0.96f`) when clickable.
  */
 @Composable
 fun KinetiqSurfaceCard(
@@ -38,30 +37,36 @@ fun KinetiqSurfaceCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = KinetiqTheme.colors
-    val shape = RoundedCornerShape(KinetiqSpacing.RadiusCard)
-    val resolvedBorder = borderColor ?: if (accentBorder) colors.accent else colors.borderHairline
-    val clickableModifier = if (onClick != null) {
-        modifier
-            .defaultMinSize(minHeight = KinetiqSpacing.MinTouchTarget)
-            .clip(shape)
-            .kinetiqPressClickable(onClick = onClick)
-    } else {
-        modifier
-    }
+    val shape = remember { RoundedCornerShape(KinetiqSpacing.RadiusCard) }
+    val topColor = if (elevated) colors.elevatedTop else colors.surfaceTop
+    val bottomColor = if (elevated) colors.elevatedBottom else colors.surfaceBottom
+    val resolvedBorder = borderColor ?: if (accentBorder) colors.accent else null
 
-    Surface(
-        modifier = clickableModifier,
-        shape = shape,
-        color = if (elevated) colors.surfaceElevated else colors.surface,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        border = BorderStroke(KinetiqSpacing.HairlineWidth, resolvedBorder)
-    ) {
-        Column(
-            modifier = Modifier.padding(padding),
-            content = content
+    val panelModifier = modifier
+        .let { base ->
+            if (onClick != null) {
+                base
+                    .defaultMinSize(minHeight = KinetiqSpacing.MinTouchTarget)
+                    .kinetiqPressable(onClick = onClick)
+            } else {
+                base
+            }
+        }
+        .kinetiqGlassPanel(
+            shape = shape,
+            cornerRadius = KinetiqSpacing.RadiusCard,
+            topColor = topColor,
+            bottomColor = bottomColor,
+            baseHairline = colors.borderHairline,
+            specularTop = colors.specularTop,
+            specularBottom = colors.specularBottom,
+            overrideBorderColor = resolvedBorder
         )
-    }
+
+    Column(
+        modifier = panelModifier.padding(padding),
+        content = content
+    )
 }
 
 /** Crisp hardware section header with optional right-aligned action. */
@@ -90,7 +95,7 @@ fun KinetiqSectionHeader(
     }
 }
 
-/** Compact elevated telemetry tile enforcing tabular figures (`tnum`). */
+/** Compact elevated telemetry tile enforcing dimensional glass depth and `tnum`. */
 @Composable
 fun InlineMetricTile(
     label: String,
@@ -101,18 +106,22 @@ fun InlineMetricTile(
 ) {
     val colors = KinetiqTheme.colors
     val type = KinetiqTheme.typography
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(KinetiqSpacing.RadiusControl),
-        color = colors.surfaceElevated,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        border = BorderStroke(KinetiqSpacing.HairlineWidth, colors.borderHairline)
+    val shape = remember { RoundedCornerShape(KinetiqSpacing.RadiusControl) }
+    Column(
+        modifier = modifier
+            .kinetiqGlassPanel(
+                shape = shape,
+                cornerRadius = KinetiqSpacing.RadiusControl,
+                topColor = colors.elevatedTop,
+                bottomColor = colors.elevatedBottom,
+                baseHairline = colors.borderHairline,
+                specularTop = colors.specularTop,
+                specularBottom = colors.specularBottom
+            )
+            .padding(KinetiqSpacing.Space12)
     ) {
-        Column(modifier = Modifier.padding(KinetiqSpacing.Space12)) {
-            Text(text = label, style = type.labelMicro, color = labelColor, maxLines = 1)
-            Spacer(modifier = Modifier.height(KinetiqSpacing.Space4))
-            Text(text = value, style = type.metricRow, color = valueColor, maxLines = 1)
-        }
+        Text(text = label, style = type.labelMicro, color = labelColor, maxLines = 1)
+        Spacer(modifier = Modifier.height(KinetiqSpacing.Space4))
+        Text(text = value, style = type.metricRow, color = valueColor, maxLines = 1)
     }
 }

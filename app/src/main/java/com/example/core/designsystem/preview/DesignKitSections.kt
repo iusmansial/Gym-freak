@@ -32,6 +32,7 @@ import com.example.core.common.DateUtils
 import com.example.core.designsystem.component.ActivityRing
 import com.example.core.designsystem.component.EmptyStateView
 import com.example.core.designsystem.component.InlineMetricTile
+import com.example.core.designsystem.component.KinetiqAnimatedCounter
 import com.example.core.designsystem.component.KinetiqChip
 import com.example.core.designsystem.component.KinetiqDestructiveOutlineButton
 import com.example.core.designsystem.component.KinetiqPrimaryButton
@@ -53,8 +54,8 @@ internal fun TypographySpecimenSection(liveTickSeconds: Long) {
     val type = KinetiqTheme.typography
 
     KinetiqSectionHeader(
-        title = "1. Typography & Tabular Numerals (tnum)",
-        subtitle = "Static 400/500/600/700 weights • Zero horizontal digit jitter"
+        title = "1. Athletic Editorial Typography & Tnum",
+        subtitle = "DM Sans • Barlow Semi Condensed hero stats • IBM Plex Mono telemetry"
     )
     Spacer(modifier = Modifier.height(KinetiqSpacing.Space8))
     KinetiqSurfaceCard(modifier = Modifier.fillMaxWidth()) {
@@ -64,28 +65,39 @@ internal fun TypographySpecimenSection(liveTickSeconds: Long) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("DisplayHero 32sp Bold", style = type.displayHero, color = colors.textPrimary)
+                Text("DisplayHero • DM Sans Bold", style = type.displayHero, color = colors.textPrimary)
                 Spacer(modifier = Modifier.height(KinetiqSpacing.Space4))
-                Text("HeadlineSection 24sp Bold", style = type.headlineSection, color = colors.textPrimary)
+                Text("HeadlineSection • -0.03em", style = type.headlineSection, color = colors.textPrimary)
                 Spacer(modifier = Modifier.height(KinetiqSpacing.Space4))
-                Text("TitleCard 17sp SemiBold", style = type.titleCard, color = colors.textPrimary)
+                Text("TitleCard • Tactile Header", style = type.titleCard, color = colors.textPrimary)
             }
-            InlineMetricTile(
-                label = "LIVE TNUM",
-                value = DateUtils.formatDurationMmSs(liveTickSeconds),
-                valueColor = colors.accent
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text("LIVE CLOCK", style = type.labelMicro, color = colors.textSecondary)
+                KinetiqAnimatedCounter(
+                    value = liveTickSeconds.toInt(),
+                    style = type.timerDisplay,
+                    color = colors.accent,
+                    format = { DateUtils.formatDurationMmSs(it.toLong()) }
+                )
+            }
         }
         Spacer(modifier = Modifier.height(KinetiqSpacing.Space12))
-        Text("BodyPrimary 15sp Regular • Crisp legibility for gym instructions.", style = type.bodyPrimary, color = colors.textPrimary)
+        Text("BodyPrimary DM Sans • Crisp readability on Obsidian Glass & Warm Paper.", style = type.bodyPrimary, color = colors.textPrimary)
         Spacer(modifier = Modifier.height(KinetiqSpacing.Space4))
-        Text("BodySecondary 13sp Regular tnum • 80.0 kg × 8 • 142/160g", style = type.bodySecondary, color = colors.textSecondary)
+        Text("BodySecondary tnum • 80.0 kg × 8 • 142/160g", style = type.bodySecondary, color = colors.textSecondary)
         Spacer(modifier = Modifier.height(KinetiqSpacing.Space4))
-        Text("LABELMICRO 11SP SEMIBOLD • SET • LAST • REPS • PROTEIN", style = type.labelMicro, color = colors.textSecondary)
+        Text("LABELMICRO 11SP • SET • LAST • REPS • PROTEIN", style = type.labelMicro, color = colors.textSecondary)
         Spacer(modifier = Modifier.height(KinetiqSpacing.Space12))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KinetiqSpacing.Space8)) {
-            InlineMetricTile("METRIC HERO", "2,418", valueColor = colors.textPrimary, modifier = Modifier.weight(1f))
-            InlineMetricTile("TIMER 20SP", "01:30", valueColor = colors.accent, modifier = Modifier.weight(1f))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("BARLOW HERO", style = type.labelMicro, color = colors.textSecondary)
+                KinetiqAnimatedCounter(
+                    value = 2418 + (liveTickSeconds.toInt() % 5) * 25,
+                    style = type.metricHero,
+                    color = colors.textPrimary
+                )
+            }
+            InlineMetricTile("IBM MONO", "01:30", valueColor = colors.accent, modifier = Modifier.weight(1f))
             InlineMetricTile("KEYPAD", "+2.5", valueColor = colors.success, modifier = Modifier.weight(1f))
         }
     }
@@ -96,11 +108,11 @@ internal fun TypographySpecimenSection(liveTickSeconds: Long) {
 internal fun ColorSeparationSpecimenSection(onTriggerDestructiveConfirm: () -> Unit) {
     val colors = KinetiqTheme.colors
     KinetiqSectionHeader(
-        title = "2. Tokens & Accent vs. Destructive Separation",
-        subtitle = "Signal Orange (17–18deg) vs. Crimson Error (345–350deg) + confirmation gate"
+        title = "2. Tactile Glass, Specular Rims & Destructive Split",
+        subtitle = "1dp light-rim gradients + CTA sheen • Signal Orange vs Crimson"
     )
     Spacer(modifier = Modifier.height(KinetiqSpacing.Space8))
-    KinetiqSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+    KinetiqSurfaceCard(modifier = Modifier.fillMaxWidth(), elevated = true) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(KinetiqSpacing.Space8),
             verticalArrangement = Arrangement.spacedBy(KinetiqSpacing.Space8)

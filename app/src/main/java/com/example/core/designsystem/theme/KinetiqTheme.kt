@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -42,8 +43,8 @@ fun KinetiqDesignTheme(
         ThemePolarity.SYSTEM -> systemDark
     }
     val tokens = if (useDark) ObsidianDarkColors else WarmPaperLightColors
-    val styles = KinetiqTextStyles()
-    val materialScheme = tokens.toMaterialColorScheme()
+    val styles = remember { KinetiqTextStyles() }
+    val materialScheme = remember(tokens) { tokens.toMaterialColorScheme() }
 
     val view = LocalView.current
     if (updateSystemBars && !view.isInEditMode) {

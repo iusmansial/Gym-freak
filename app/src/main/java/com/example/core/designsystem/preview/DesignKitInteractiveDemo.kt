@@ -145,8 +145,8 @@ internal fun GymFloorInteractiveSpecimenSection(
 
     Spacer(modifier = Modifier.height(KinetiqSpacing.Space16))
     KinetiqSectionHeader(
-        title = "5. Docked Hairline Navigation Bar",
-        subtitle = "0.dp shadow, 1.dp divider, 1.75.dp geometric icons"
+        title = "5. Frosted Glass Navigation & Spring Pill",
+        subtitle = "78%–86% translucent chrome, top specular rim & 120fps sliding pill"
     )
     Spacer(modifier = Modifier.height(KinetiqSpacing.Space8))
     KinetiqSurfaceCard(modifier = Modifier.fillMaxWidth(), padding = KinetiqSpacing.Space4) {

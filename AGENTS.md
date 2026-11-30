@@ -55,18 +55,19 @@ Every agent or contributor modifying this repository **MUST** obey all rules bel
 
 ## 3. Strict UI & Design System Rules
 
-1. **Anti-"AI Slop" Ban List (Zero Exceptions):**
+1. **Anti-"AI Slop" & Tactile Obsidian Glass Guardrails:**
    - **NO** multi-theme rainbow preset sprawl (`OBSIDIAN_VOLT`, `CARBON_EMBER`, `ARCTIC_MINT`, `MIDNIGHT_COBALT` and duplicated swatch maps in screens are banned).
-   - **NO** purple, blue, or cyan neon accents/gradients (`#A78BFA`, `#4D8BFF`, `#38BDF8`, `#2AF5A8`, `#D4FF00`, `Brush.*Gradient`).
-   - **NO** diffuse radial ambient glow blobs (`KinetiqHeroCard`), frosted glassmorphism blurs, drop shadows (`shadowElevation` MUST be `0.dp`, `tonalElevation` MUST be `0.dp`), emoji icons in UI, or unstyled Material 3 tonal pills/`FilterChip` defaults.
+   - **NO** purple, blue, or cyan neon accents/gradients (`#A78BFA`, `#4D8BFF`, `#38BDF8`, `#2AF5A8`, `#D4FF00`).
+   - **NO** loud radial neon blobs, muddy grey frosted overlays, drop shadows (`shadowElevation` MUST be `0.dp`, `tonalElevation` MUST be `0.dp`), emoji icons in UI, or unstyled Material 3 tonal pills/`FilterChip` defaults.
+   - **Tactile Obsidian Glass Depth:** Surfaces use subtle vertical glass fills (`surfaceTop..surfaceBottom`) + `1.dp` specular light-rim brushes (`specularTop..specularBottom`), `accentTop -> accentBottom` CTA sheen, restrained `8%–12%` top-radial atmospheric wash behind Home/Onboarding headers, and `78%–86%` frosted bottom chrome (`KinetiqBottomNavBar`, `HomeThumbDock`) with zero per-frame allocations or animated blur radii.
 2. **Dual-Polarity + Single Accent + Destructive Separation:**
-   - Support strictly **Obsidian Dark** (`#000000`/`#0A0A0B` canvas, `#121215` surface, `#1B1B1F` elevated, `#27272C` `1.dp` border, `#F5F5F7` / `#8E8E95` ink), **Warm Paper Light** (`#F6F5F0` canvas, `#FFFFFF` card, `#ECEAE2` stone, `#DEDCD3` `1.dp` border, `#141416` / `#63636A` ink), and **System** (`DARK` / `LIGHT` / `SYSTEM`).
-   - Use **Signal Orange** (`#FF4D00` Dark with `onAccent = #0A0A0B`; `#D63B00` Light with `onAccent = #FFFFFF` and `onAccentContainer = #B83200`) as the sole primary accent.
+   - Support strictly **Obsidian Dark** (`#000000`/`#0A0A0B` canvas, `#1B1C22 -> #111216` glass surface, `#23252C -> #17181E` elevated, `1.dp` specular rim + `#27272C` hairline, `#F5F5F7` / `#8E8E95` ink), **Warm Paper Light** (`#F6F5F0` canvas, `#FFFFFF -> #F7F6F2` card, `#F5F3EC -> #ECEAE2` elevated, `#DEDCD3` hairline + paper glint, `#141416` / `#63636A` ink), and **System** (`DARK` / `LIGHT` / `SYSTEM`).
+   - Use **Signal Orange** (`#FF4D00` Dark / `#FF5E14 -> #E03E00` CTA sheen with `onAccent = #0A0A0B`; `#D63B00` Light / `#E54500 -> #C23200` with `onAccent = #FFFFFF` and `onAccentContainer = #B83200`) as the sole primary accent.
    - Keep **Destructive / Error** unmistakably separated (`#F43F5E` Crimson Rose Dark / `#BE123C` Deep Crimson Light — `28°+` hue separation from Signal Orange); resting destructive triggers MUST use outlined `1.dp` styling or swipe/long-press + explicit `ConfirmActionDialog` (never solid orange-adjacent fills in resting UI, never adjacent to `DONE` checkmarks).
    - **ZERO** hardcoded `Color(0x...)`, `Color.Black`, or `Color.White` inside `feature/*` screens — read all colors from `KinetiqTheme.colors`. Keep `PlatePalette` inside `core/designsystem/theme/`.
    - Keep `res/values/themes.xml` (`#F6F5F0`) and `res/values-night/themes.xml` (`#000000`) aligned to prevent cold-start flashes.
-3. **Typography & Tabular Numerals (`tnum`):**
-   - Use explicit static weight TTFs (`400`, `500`, `600`, `700`) for `Plus Jakarta Sans`, `Inter`, and `JetBrains Mono` (never point all 4 `FontWeight`s to one Regular TTF).
+3. **Athletic Editorial Typography & Tabular Numerals (`tnum`):**
+   - Bundle explicit static weight TTFs: `DM Sans` (`400`, `500`, `600`, `700`) for UI & tight headlines (`-0.03em`), `Barlow Semi Condensed` (`600`, `700`) for athletic hero metrics, and `IBM Plex Mono` (`500`, `600`) for timers & precision telemetry.
    - **MANDATORY `fontFeatureSettings = "tnum"`** on every timer, rep/weight cell, calorie/macro count, date index, and chart axis style.
 4. **Assets & Dual-Polarity Framing:**
    - All vector icons in `KinetiqIcons` use `24.dp` canonical viewport and `1.75.dp` uniform stroke weight.

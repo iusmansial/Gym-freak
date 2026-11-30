@@ -2,6 +2,7 @@ package com.example.core.designsystem.component
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,25 +12,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.motion.kinetiqPressable
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
 
-/** Primary Signal Orange CTA button (`>= 48.dp`, `56.dp` default for gym-floor ergonomics). */
+/**
+ * Primary Signal Orange CTA button (`>= 48.dp`, `56.dp` default) featuring a top-to-bottom sheen
+ * (`#FF5E14` -> `#E03E00` in Dark), crisp inner top highlight, and `0.96f` GPU press physics.
+ */
 @Composable
 fun KinetiqPrimaryButton(
     text: String,
@@ -41,36 +53,71 @@ fun KinetiqPrimaryButton(
 ) {
     val colors = KinetiqTheme.colors
     val type = KinetiqTheme.typography
-    Button(
-        onClick = onClick,
-        enabled = enabled,
+    val shape = remember { RoundedCornerShape(KinetiqSpacing.RadiusControl) }
+    val fillTop = if (enabled) colors.accentTop else colors.surfaceElevated
+    val fillBottom = if (enabled) colors.accentBottom else colors.surface
+    val highlight = if (enabled) colors.accentHighlightRim else colors.borderHairline
+    val contentColor = if (enabled) colors.onAccent else colors.textTertiary
+
+    Box(
         modifier = modifier
             .height(height.coerceAtLeast(KinetiqSpacing.MinTouchTarget))
-            .defaultMinSize(minWidth = KinetiqSpacing.MinTouchTarget, minHeight = KinetiqSpacing.MinTouchTarget),
-        shape = RoundedCornerShape(KinetiqSpacing.RadiusControl),
-        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colors.accent,
-            contentColor = colors.onAccent,
-            disabledContainerColor = colors.surfaceElevated,
-            disabledContentColor = colors.textTertiary
-        ),
-        contentPadding = PaddingValues(horizontal = KinetiqSpacing.Space16)
+            .defaultMinSize(minWidth = KinetiqSpacing.MinTouchTarget, minHeight = KinetiqSpacing.MinTouchTarget)
+            .clip(shape)
+            .kinetiqPressable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .drawWithCache {
+                val radiusPx = KinetiqSpacing.RadiusControl.toPx()
+                val cr = CornerRadius(radiusPx, radiusPx)
+                val strokePx = KinetiqSpacing.HairlineWidth.toPx()
+                val half = strokePx / 2f
+                val strokeSize = Size(size.width - strokePx, size.height - strokePx)
+                val strokeOffset = Offset(half, half)
+                val fillBrush = Brush.verticalGradient(colors = listOf(fillTop, fillBottom))
+                val rimBrush = Brush.verticalGradient(colors = listOf(highlight, Color.Transparent))
+                val strokeStyle = Stroke(width = strokePx)
+                onDrawBehind {
+                    drawRoundRect(brush = fillBrush, cornerRadius = cr)
+                    drawRoundRect(
+                        brush = rimBrush,
+                        topLeft = strokeOffset,
+                        size = strokeSize,
+                        cornerRadius = cr,
+                        style = strokeStyle
+                    )
+                }
+            }
+            .padding(horizontal = KinetiqSpacing.Space16),
+        contentAlignment = Alignment.Center
     ) {
-        if (leadingIcon != null) {
-            Icon(imageVector = leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(KinetiqSpacing.Space8))
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(KinetiqSpacing.Space8))
+            }
+            Text(
+                text = text,
+                style = type.bodyPrimary.copy(fontWeight = FontWeight.Bold),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = text,
-            style = type.bodyPrimary.copy(fontWeight = FontWeight.Bold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
-/** Secondary elevated hardware button with `1.dp` hairline border (`>= 48.dp`). */
+/** Secondary elevated glass button with `1.dp` specular border (`>= 48.dp`). */
 @Composable
 fun KinetiqSecondaryButton(
     text: String,
@@ -83,31 +130,36 @@ fun KinetiqSecondaryButton(
 ) {
     val colors = KinetiqTheme.colors
     val type = KinetiqTheme.typography
-    Surface(
+    val shape = remember { RoundedCornerShape(KinetiqSpacing.RadiusControl) }
+    val contentColor = when {
+        !enabled -> colors.textTertiary
+        highlighted -> colors.onAccentContainer
+        else -> colors.textPrimary
+    }
+
+    Box(
         modifier = modifier
             .height(height.coerceAtLeast(KinetiqSpacing.MinTouchTarget))
-            .defaultMinSize(minWidth = KinetiqSpacing.MinTouchTarget)
-            .clip(RoundedCornerShape(KinetiqSpacing.RadiusControl))
-            .kinetiqPressClickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(KinetiqSpacing.RadiusControl),
-        color = colors.surfaceElevated,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        border = BorderStroke(
-            KinetiqSpacing.HairlineWidth,
-            if (highlighted) colors.accent else colors.borderHairline
-        )
+            .defaultMinSize(minWidth = KinetiqSpacing.MinTouchTarget, minHeight = KinetiqSpacing.MinTouchTarget)
+            .clip(shape)
+            .kinetiqPressable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .kinetiqGlassPanel(
+                shape = shape,
+                cornerRadius = KinetiqSpacing.RadiusControl,
+                topColor = colors.elevatedTop,
+                bottomColor = colors.elevatedBottom,
+                baseHairline = colors.borderHairline,
+                specularTop = colors.specularTop,
+                specularBottom = colors.specularBottom,
+                overrideBorderColor = if (highlighted) colors.accent else null
+            )
+            .padding(horizontal = KinetiqSpacing.Space16),
+        contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = KinetiqSpacing.Space16),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val contentColor = when {
-                !enabled -> colors.textTertiary
-                highlighted -> colors.onAccentContainer
-                else -> colors.textPrimary
-            }
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
@@ -143,7 +195,9 @@ fun KinetiqDestructiveOutlineButton(
     val type = KinetiqTheme.typography
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(KinetiqSpacing.MinTouchTarget),
+        modifier = modifier
+            .defaultMinSize(minWidth = KinetiqSpacing.MinTouchTarget, minHeight = KinetiqSpacing.MinTouchTarget)
+            .height(KinetiqSpacing.MinTouchTarget),
         shape = RoundedCornerShape(KinetiqSpacing.RadiusControl),
         border = BorderStroke(KinetiqSpacing.HairlineWidth, colors.destructive),
         colors = ButtonDefaults.outlinedButtonColors(

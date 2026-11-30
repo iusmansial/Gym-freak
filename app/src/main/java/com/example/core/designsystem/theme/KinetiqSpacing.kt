@@ -1,10 +1,5 @@
 package com.example.core.designsystem.theme
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.TweenSpec
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
@@ -37,13 +32,3 @@ val KinetiqDesignShapes = Shapes(
     large = RoundedCornerShape(KinetiqSpacing.RadiusSheet),
     extraLarge = RoundedCornerShape(KinetiqSpacing.RadiusSheet)
 )
-
-/** Crisp 160ms–250ms hardware motion specs with zero laggy idle loops. */
-object KinetiqMotion {
-    fun <T> stateSnap(): TweenSpec<T> = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-    fun <T> panelTransition(): TweenSpec<T> = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-
-    fun pressSpring() = spring<Float>(dampingRatio = 0.85f, stiffness = 450f)
-    fun gaugeSpring() = spring<Float>(dampingRatio = 0.85f, stiffness = 350f)
-    fun springFloat() = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 450f)
-}

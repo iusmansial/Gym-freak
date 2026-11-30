@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.DateUtils
 import com.example.core.database.entity.WorkoutSessionEntity
+import com.example.core.designsystem.component.KinetiqAnimatedMetricText
 import com.example.core.designsystem.component.KinetiqSurfaceCard
 import com.example.core.designsystem.theme.KinetiqSpacing
 import com.example.core.designsystem.theme.KinetiqTheme
@@ -73,7 +74,11 @@ internal fun ActiveSessionHomeBanner(
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(DateUtils.formatDurationMmSs(elapsedSec), style = type.timerDisplay, color = colors.accent)
+                KinetiqAnimatedMetricText(
+                    text = DateUtils.formatDurationMmSs(elapsedSec),
+                    style = type.timerDisplay,
+                    color = colors.accent
+                )
                 Text("Tap to resume", style = type.bodySecondary, color = colors.textSecondary)
             }
         }
