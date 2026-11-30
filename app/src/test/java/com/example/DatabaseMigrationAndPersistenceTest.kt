@@ -370,19 +370,20 @@ class DatabaseMigrationAndPersistenceTest {
         v1Db.close()
         helper.close()
 
-        // Open the v1 DB through Room v4 with MIGRATION_1_2 + MIGRATION_2_3 + MIGRATION_3_4
+        // Open the v1 DB through Room v5 with MIGRATION_1_2..MIGRATION_4_5
         val migratedRoomDb = Room.databaseBuilder(context, KinetiqDatabase::class.java, dbName)
             .addMigrations(
                 KinetiqDatabase.MIGRATION_1_2,
                 KinetiqDatabase.MIGRATION_2_3,
-                KinetiqDatabase.MIGRATION_3_4
+                KinetiqDatabase.MIGRATION_3_4,
+                KinetiqDatabase.MIGRATION_4_5
             )
             .allowMainThreadQueries()
             .build()
 
         runBlocking {
             val rawDb = migratedRoomDb.openHelper.writableDatabase
-            assertEquals(4, rawDb.version)
+            assertEquals(5, rawDb.version)
 
             val exerciseIndices = mutableSetOf<String>()
             rawDb.query("PRAGMA index_list('exercises')").use { c ->
@@ -402,6 +403,24 @@ class DatabaseMigrationAndPersistenceTest {
             }
             assertTrue(sessionIndices.contains("index_workout_sessions_dateIso"))
             assertTrue(sessionIndices.contains("index_workout_sessions_status_startTimeMillis"))
+
+            val sessionExIndices = mutableSetOf<String>()
+            rawDb.query("PRAGMA index_list('session_exercises')").use { c ->
+                val nameCol = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) {
+                    sessionExIndices += c.getString(nameCol)
+                }
+            }
+            assertTrue(sessionExIndices.contains("index_session_exercises_exerciseId_sessionId"))
+
+            val mealIndices = mutableSetOf<String>()
+            rawDb.query("PRAGMA index_list('meal_logs')").use { c ->
+                val nameCol = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) {
+                    mealIndices += c.getString(nameCol)
+                }
+            }
+            assertTrue(mealIndices.contains("index_meal_logs_dateIso_mealType"))
 
             val profile = migratedRoomDb.userProfileDao().getProfileOnce()
             assertNotNull(profile)
@@ -586,11 +605,11 @@ class DatabaseMigrationAndPersistenceTest {
         assertEquals(2650, savedProfile.dailyCalorieTarget)
         assertEquals(190, savedProfile.proteinTargetG)
 
-        // Export v3 JSON and re-import into DB
+        // Export v4 JSON and re-import into DB
         val backupManager = BackupManager(context, db)
         val exportedJson = backupManager.exportToJson()
         val parsedExport = JSONObject(exportedJson)
-        assertEquals(3, parsedExport.getInt("schemaVersion"))
+        assertEquals(4, parsedExport.getInt("schemaVersion"))
 
         db.nutritionDao().clearMealLogs()
         assertTrue(db.nutritionDao().getAllMealLogsOnce().isEmpty())
@@ -740,7 +759,7 @@ class DatabaseMigrationAndPersistenceTest {
         assertEquals(2, completed.totalSetsCompleted)
         assertEquals(1240.0, completed.totalVolumeKg, 0.001)
 
-        // Backup v3 round-trip preserves setType & onboarding metadata
+        // Backup v4 round-trip preserves setType & onboarding metadata
         repository.updateProfile(
             db.userProfileDao().getProfileOnce()!!.copy(
                 hasCompletedOnboarding = true,
@@ -750,7 +769,7 @@ class DatabaseMigrationAndPersistenceTest {
         )
         val backupManager = BackupManager(context, db)
         val json = backupManager.exportToJson()
-        assertEquals(3, JSONObject(json).getInt("schemaVersion"))
+        assertEquals(4, JSONObject(json).getInt("schemaVersion"))
 
         db.workoutSessionDao().clearAllSessions()
         backupManager.importFromJson(json)

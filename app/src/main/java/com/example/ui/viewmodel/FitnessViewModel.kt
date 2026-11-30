@@ -11,6 +11,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.KinetiqApplication
+import com.example.core.model.ThemePolarity
 import com.example.data.backup.BackupManager
 import com.example.data.local.BodyProgressEntity
 import com.example.data.local.DietPlanDayEntity
@@ -88,9 +90,11 @@ data class ExerciseRecord(
 
 class FitnessViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val db = KinetiqDatabase.getInstance(application)
-    private val repository = FitnessRepository(db)
-    private val backupManager = BackupManager(application, db)
+    private val appContainer = (application as? KinetiqApplication)?.appContainer
+    private val db = appContainer?.database ?: KinetiqDatabase.getInstance(application)
+    private val preferencesRepository = appContainer?.preferencesRepository
+    private val repository = FitnessRepository(db, application)
+    private val backupManager = BackupManager(application, db, preferencesRepository)
 
     val profile: StateFlow<UserProfileEntity> = repository.profileFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfileEntity())
@@ -161,6 +165,9 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _showDesignKitPreview = MutableStateFlow(false)
+    val showDesignKitPreview: StateFlow<Boolean> = _showDesignKitPreview.asStateFlow()
 
     val personalRecords: StateFlow<List<ExerciseRecord>> = combine(
         completedSessions,
@@ -310,6 +317,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+            appContainer?.roomToDataStoreMigrator?.migrateIfNeeded()
         }
 
         // Sync elapsed seconds whenever an active session is restored from DB
@@ -371,27 +379,46 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         _completionSummary.value = null
     }
 
+    fun openDesignKitPreview() {
+        _showDesignKitPreview.value = true
+    }
+
+    fun closeDesignKitPreview() {
+        _showDesignKitPreview.value = false
+    }
+
     // --- Profile & Settings ---
     fun updateProfile(profile: UserProfileEntity) = viewModelScope.launch {
         repository.updateProfile(profile)
+        preferencesRepository?.updateTimerSettings(
+            profile.defaultRestSeconds,
+            profile.restTimerVibrate,
+            profile.restTimerSound
+        )
         showMessage("Profile saved")
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch {
         repository.updateProfile(profile.value.copy(themeMode = mode.name))
+        preferencesRepository?.setThemePolarity(ThemePolarity.fromStored(mode.name))
     }
 
     fun setUnitSystem(unitSystem: UnitSystem) = viewModelScope.launch {
         repository.updateProfile(profile.value.copy(unitSystem = unitSystem.name))
+        preferencesRepository?.setUnitSystem(unitSystem)
     }
 
     fun completeOnboarding(updatedProfile: UserProfileEntity, selectedTemplateId: String?) = viewModelScope.launch {
         repository.completeOnboarding(updatedProfile, selectedTemplateId)
+        preferencesRepository?.setHasCompletedOnboarding(true)
+        preferencesRepository?.setThemePolarity(ThemePolarity.fromStored(updatedProfile.themeMode))
+        preferencesRepository?.setUnitSystem(updatedProfile.unitEnum())
         showMessage("Your Kinetiq plan is ready")
     }
 
     fun reopenOnboarding() = viewModelScope.launch {
         repository.updateProfile(profile.value.copy(hasCompletedOnboarding = false))
+        preferencesRepository?.setHasCompletedOnboarding(false)
     }
 
     fun applyProgramTemplate(templateId: String) = viewModelScope.launch {
@@ -860,6 +887,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     fun resetAllData() = viewModelScope.launch {
         backupManager.deleteAllLocalPhotos()
         repository.resetAllData()
+        preferencesRepository?.resetAll()
         _restTimer.value = RestTimerState()
         _showLiveWorkout.value = false
         showMessage("Application data reset to defaults")

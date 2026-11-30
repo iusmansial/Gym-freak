@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="oled_black">#FF000000</color>
-    <color name="carbon_surface">#FF111113</color>
-    <color name="machined_graphite">#FF1C1C1F</color>
-    <color name="volt_lime">#FFD4FF00</color>
-    <color name="completion_green">#FF30D158</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="obsidian_canvas">#FF000000</color>
+    <color name="paper_canvas">#FFF6F5F0</color>
 </resources>

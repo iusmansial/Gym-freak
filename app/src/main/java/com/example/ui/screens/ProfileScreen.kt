@@ -210,7 +210,8 @@ fun ProfileScreen(
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onResetData: () -> Unit,
-    onReopenOnboarding: () -> Unit = {}
+    onReopenOnboarding: () -> Unit = {},
+    onOpenDesignKit: () -> Unit = {}
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
@@ -746,6 +747,25 @@ fun ProfileScreen(
                             )
                         }
                     }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenDesignKit()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("profile_design_kit_btn"),
+                    shape = KinetiqSquircleMedium,
+                    border = BorderStroke(1.dp, extras.accent)
+                ) {
+                    Text(
+                        text = "Open v3 Design Kit Preview",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extras.accent
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))

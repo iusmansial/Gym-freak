@@ -1,0 +1,710 @@
+[
+  {
+    "id": "ppl_upper_5d",
+    "name": "Athletic PPL + Upper (5-Day)",
+    "description": "High-synergy push/pull/legs + upper strength & conditioning split.",
+    "daysPerWeek": 5,
+    "targetGoal": "BUILD_MUSCLE",
+    "level": "INTERMEDIATE",
+    "equipmentAccess": "FULL_GYM",
+    "routines": [
+      {
+        "name": "Push Day",
+        "focusTag": "Chest • Shoulders • Triceps",
+        "exercises": [
+          {
+            "name": "Barbell Bench Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 60.0
+          },
+          {
+            "name": "Incline Dumbbell Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 22.0
+          },
+          {
+            "name": "Overhead Shoulder Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 18.0
+          },
+          {
+            "name": "Dumbbell Lateral Raises",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 8.0
+          },
+          {
+            "name": "Triceps Rope Pushdown",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 20.0
+          }
+        ]
+      },
+      {
+        "name": "Pull Day",
+        "focusTag": "Back • Biceps • Rear Delts",
+        "exercises": [
+          {
+            "name": "Pull-Ups",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Barbell Bent-Over Row",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 55.0
+          },
+          {
+            "name": "Seated Cable Row",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 45.0
+          },
+          {
+            "name": "Face Pulls",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 15.0
+          },
+          {
+            "name": "EZ-Bar Bicep Curl",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 25.0
+          }
+        ]
+      },
+      {
+        "name": "Legs & Power",
+        "focusTag": "Quads • Hamstrings • Glutes",
+        "exercises": [
+          {
+            "name": "Barbell Back Squat",
+            "targetSets": 4,
+            "targetReps": 8,
+            "targetWeightKg": 80.0
+          },
+          {
+            "name": "Romanian Deadlift",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 70.0
+          },
+          {
+            "name": "Bulgarian Split Squat",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 16.0
+          },
+          {
+            "name": "Lying Leg Curl",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 35.0
+          },
+          {
+            "name": "Standing Calf Raises",
+            "targetSets": 4,
+            "targetReps": 15,
+            "targetWeightKg": 50.0
+          }
+        ]
+      },
+      {
+        "name": "Upper Body",
+        "focusTag": "Compound Strength",
+        "exercises": [
+          {
+            "name": "Barbell Overhead Press",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": 40.0
+          },
+          {
+            "name": "Lat Pulldown",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 45.0
+          },
+          {
+            "name": "Push-Ups",
+            "targetSets": 3,
+            "targetReps": 20,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Single-Arm Dumbbell Row",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 24.0
+          },
+          {
+            "name": "Hammer Curls",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 14.0
+          }
+        ]
+      },
+      {
+        "name": "Cardio & Core",
+        "focusTag": "Conditioning • Stability",
+        "exercises": [
+          {
+            "name": "Zone 2 Treadmill Run (min)",
+            "targetSets": 1,
+            "targetReps": 30,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Hanging Leg Raises",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Forearm Plank (Seconds)",
+            "targetSets": 3,
+            "targetReps": 60,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Cable Woodchoppers",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 15.0
+          }
+        ]
+      }
+    ],
+    "weeklyDays": {
+      "1": "Push Day",
+      "2": "Pull Day",
+      "3": "Legs & Power",
+      "5": "Upper Body",
+      "6": "Cardio & Core"
+    }
+  },
+  {
+    "id": "upper_lower_4d",
+    "name": "Upper / Lower Strength (4-Day)",
+    "description": "Twice-weekly upper/lower split balancing compound lifts and hypertrophy.",
+    "daysPerWeek": 4,
+    "targetGoal": "RECOMP",
+    "level": "INTERMEDIATE",
+    "equipmentAccess": "FULL_GYM",
+    "routines": [
+      {
+        "name": "Upper Power",
+        "focusTag": "Horizontal Press • Row",
+        "exercises": [
+          {
+            "name": "Barbell Bench Press",
+            "targetSets": 4,
+            "targetReps": 6,
+            "targetWeightKg": 65.0
+          },
+          {
+            "name": "Barbell Bent-Over Row",
+            "targetSets": 4,
+            "targetReps": 8,
+            "targetWeightKg": 60.0
+          },
+          {
+            "name": "Barbell Overhead Press",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": 40.0
+          },
+          {
+            "name": "Lat Pulldown",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 45.0
+          },
+          {
+            "name": "EZ-Bar Bicep Curl",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 25.0
+          },
+          {
+            "name": "Triceps Rope Pushdown",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 20.0
+          }
+        ]
+      },
+      {
+        "name": "Lower Power",
+        "focusTag": "Squat • Posterior Chain",
+        "exercises": [
+          {
+            "name": "Barbell Back Squat",
+            "targetSets": 4,
+            "targetReps": 6,
+            "targetWeightKg": 85.0
+          },
+          {
+            "name": "Romanian Deadlift",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": 75.0
+          },
+          {
+            "name": "Leg Press",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 120.0
+          },
+          {
+            "name": "Lying Leg Curl",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 35.0
+          },
+          {
+            "name": "Standing Calf Raises",
+            "targetSets": 4,
+            "targetReps": 15,
+            "targetWeightKg": 50.0
+          }
+        ]
+      },
+      {
+        "name": "Upper Hypertrophy",
+        "focusTag": "Incline • Vertical Pull • Delts",
+        "exercises": [
+          {
+            "name": "Incline Dumbbell Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 22.0
+          },
+          {
+            "name": "Seated Cable Row",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 45.0
+          },
+          {
+            "name": "Dumbbell Lateral Raises",
+            "targetSets": 4,
+            "targetReps": 15,
+            "targetWeightKg": 8.0
+          },
+          {
+            "name": "Face Pulls",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 15.0
+          },
+          {
+            "name": "Hammer Curls",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 14.0
+          },
+          {
+            "name": "Overhead Cable Triceps Extension",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 17.5
+          }
+        ]
+      },
+      {
+        "name": "Lower Hypertrophy",
+        "focusTag": "Unilateral • Glutes • Core",
+        "exercises": [
+          {
+            "name": "Conventional Barbell Deadlift",
+            "targetSets": 3,
+            "targetReps": 5,
+            "targetWeightKg": 100.0
+          },
+          {
+            "name": "Bulgarian Split Squat",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 16.0
+          },
+          {
+            "name": "Barbell Hip Thrust",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 80.0
+          },
+          {
+            "name": "Leg Extension Machine",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 45.0
+          },
+          {
+            "name": "Hanging Leg Raises",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": null
+          }
+        ]
+      }
+    ],
+    "weeklyDays": {
+      "1": "Upper Power",
+      "2": "Lower Power",
+      "4": "Upper Hypertrophy",
+      "5": "Lower Hypertrophy"
+    }
+  },
+  {
+    "id": "full_body_3d",
+    "name": "Full Body Foundation (3-Day)",
+    "description": "Efficient 3x/week compound strength template for steady progression.",
+    "daysPerWeek": 3,
+    "targetGoal": "MAINTAIN",
+    "level": "BEGINNER",
+    "equipmentAccess": "FULL_GYM",
+    "routines": [
+      {
+        "name": "Full Body A",
+        "focusTag": "Squat • Press • Row",
+        "exercises": [
+          {
+            "name": "Barbell Back Squat",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": 70.0
+          },
+          {
+            "name": "Barbell Bench Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 55.0
+          },
+          {
+            "name": "Barbell Bent-Over Row",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 50.0
+          },
+          {
+            "name": "Dumbbell Lateral Raises",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 8.0
+          },
+          {
+            "name": "Forearm Plank (Seconds)",
+            "targetSets": 3,
+            "targetReps": 60,
+            "targetWeightKg": null
+          }
+        ]
+      },
+      {
+        "name": "Full Body B",
+        "focusTag": "Hinge • Overhead • Pulldown",
+        "exercises": [
+          {
+            "name": "Romanian Deadlift",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 65.0
+          },
+          {
+            "name": "Barbell Overhead Press",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": 35.0
+          },
+          {
+            "name": "Lat Pulldown",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 45.0
+          },
+          {
+            "name": "Leg Press",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 100.0
+          },
+          {
+            "name": "Dead Bug",
+            "targetSets": 3,
+            "targetReps": 16,
+            "targetWeightKg": null
+          }
+        ]
+      }
+    ],
+    "weeklyDays": {
+      "1": "Full Body A",
+      "3": "Full Body B",
+      "5": "Full Body A"
+    }
+  },
+  {
+    "id": "dumbbell_home_4d",
+    "name": "Home Dumbbell Sculpt (4-Day)",
+    "description": "Complete dumbbell and bodyweight split built for home gyms.",
+    "daysPerWeek": 4,
+    "targetGoal": "LOSE_FAT",
+    "level": "BEGINNER",
+    "equipmentAccess": "DUMBBELLS_HOME",
+    "routines": [
+      {
+        "name": "DB Upper Push & Pull",
+        "focusTag": "Chest • Back • Arms",
+        "exercises": [
+          {
+            "name": "Flat Dumbbell Bench Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 20.0
+          },
+          {
+            "name": "Single-Arm Dumbbell Row",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 22.0
+          },
+          {
+            "name": "Overhead Shoulder Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 16.0
+          },
+          {
+            "name": "Hammer Curls",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 12.0
+          },
+          {
+            "name": "Overhead Triceps Extension",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 14.0
+          }
+        ]
+      },
+      {
+        "name": "DB Lower & Glutes",
+        "focusTag": "Quads • Hamstrings • Calves",
+        "exercises": [
+          {
+            "name": "Bulgarian Split Squat",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 14.0
+          },
+          {
+            "name": "Dumbbell Romanian Deadlift",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 20.0
+          },
+          {
+            "name": "Walking Lunges",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 14.0
+          },
+          {
+            "name": "Dumbbell Single-Leg Calf Raise",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 12.0
+          },
+          {
+            "name": "Forearm Plank (Seconds)",
+            "targetSets": 3,
+            "targetReps": 60,
+            "targetWeightKg": null
+          }
+        ]
+      },
+      {
+        "name": "DB Shoulders & Back",
+        "focusTag": "Delts • Upper Back • Core",
+        "exercises": [
+          {
+            "name": "Incline Dumbbell Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 18.0
+          },
+          {
+            "name": "Chest-Supported Dumbbell Row",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 16.0
+          },
+          {
+            "name": "Arnold Press",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 14.0
+          },
+          {
+            "name": "Dumbbell Lateral Raises",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 7.5
+          },
+          {
+            "name": "Rear Delt Dumbbell Fly",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": 7.5
+          }
+        ]
+      },
+      {
+        "name": "DB Metabolic Conditioning",
+        "focusTag": "Full Body • Fat Burn",
+        "exercises": [
+          {
+            "name": "Dumbbell Thrusters",
+            "targetSets": 3,
+            "targetReps": 10,
+            "targetWeightKg": 12.0
+          },
+          {
+            "name": "Dumbbell Reverse Lunge",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": 14.0
+          },
+          {
+            "name": "Push-Ups",
+            "targetSets": 3,
+            "targetReps": 18,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Mountain Climbers",
+            "targetSets": 3,
+            "targetReps": 30,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Dead Bug",
+            "targetSets": 3,
+            "targetReps": 16,
+            "targetWeightKg": null
+          }
+        ]
+      }
+    ],
+    "weeklyDays": {
+      "1": "DB Upper Push & Pull",
+      "2": "DB Lower & Glutes",
+      "4": "DB Shoulders & Back",
+      "6": "DB Metabolic Conditioning"
+    }
+  },
+  {
+    "id": "bodyweight_3d",
+    "name": "Calisthenics Mastery (3-Day)",
+    "description": "Zero-equipment strength, relative power, and core control program.",
+    "daysPerWeek": 3,
+    "targetGoal": "RECOMP",
+    "level": "BEGINNER",
+    "equipmentAccess": "BODYWEIGHT_ONLY",
+    "routines": [
+      {
+        "name": "Calisthenics Upper & Core",
+        "focusTag": "Push • Pull • Core",
+        "exercises": [
+          {
+            "name": "Push-Ups",
+            "targetSets": 4,
+            "targetReps": 15,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Pull-Ups",
+            "targetSets": 3,
+            "targetReps": 8,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Diamond Push-Ups",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Inverted Bodyweight Row",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Hollow Body Hold (Seconds)",
+            "targetSets": 3,
+            "targetReps": 40,
+            "targetWeightKg": null
+          }
+        ]
+      },
+      {
+        "name": "Calisthenics Legs & Conditioning",
+        "focusTag": "Legs • Glutes • Stamina",
+        "exercises": [
+          {
+            "name": "Bodyweight Step-Ups",
+            "targetSets": 3,
+            "targetReps": 12,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Glute Bridge",
+            "targetSets": 3,
+            "targetReps": 20,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Wall Sit (Seconds)",
+            "targetSets": 3,
+            "targetReps": 60,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Single-Leg Bodyweight Calf Raise",
+            "targetSets": 3,
+            "targetReps": 18,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Burpees",
+            "targetSets": 3,
+            "targetReps": 15,
+            "targetWeightKg": null
+          },
+          {
+            "name": "Side Plank (Seconds)",
+            "targetSets": 3,
+            "targetReps": 45,
+            "targetWeightKg": null
+          }
+        ]
+      }
+    ],
+    "weeklyDays": {
+      "1": "Calisthenics Upper & Core",
+      "3": "Calisthenics Legs & Conditioning",
+      "5": "Calisthenics Upper & Core"
+    }
+  }
+]

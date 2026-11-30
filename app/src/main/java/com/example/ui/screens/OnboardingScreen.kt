@@ -236,7 +236,8 @@ fun OnboardingScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onCalculateTargets: (age: Int, isMale: Boolean, heightCm: Double, weightKg: Double, activity: ActivityLevel, goal: FitnessGoal) -> MacroEstimate,
     onComplete: (updatedProfile: UserProfileEntity, recommendedTemplateId: String?) -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    onOpenDesignKit: () -> Unit = {}
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
@@ -328,7 +329,8 @@ fun OnboardingScreen(
                 onSkip = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSkip()
-                }
+                },
+                onOpenDesignKit = onOpenDesignKit
             )
         },
         bottomBar = {
@@ -549,7 +551,8 @@ private fun OnboardingHeader(
     currentStep: Int,
     totalSteps: Int,
     onBack: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    onOpenDesignKit: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
     val progressTarget = (currentStep + 1).toFloat() / totalSteps.toFloat()
@@ -614,17 +617,31 @@ private fun OnboardingHeader(
                 )
             }
 
-            TextButton(
-                onClick = onSkip,
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("onboarding_skip_btn")
-            ) {
-                Text(
-                    text = "Skip",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = extras.textMuted
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onOpenDesignKit,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("onboarding_design_kit_btn")
+                ) {
+                    Text(
+                        text = "UI Kit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extras.accent
+                    )
+                }
+                TextButton(
+                    onClick = onSkip,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("onboarding_skip_btn")
+                ) {
+                    Text(
+                        text = "Skip",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extras.textMuted
+                    )
+                }
             }
         }
 
@@ -1265,8 +1282,8 @@ private fun OnboardingStepBodyAndNutrition(
 
 @Composable
 private fun OnboardingStepProgramPreview(
-    templates: List<SeedData.ProgramTemplate>,
-    activeTemplate: SeedData.ProgramTemplate,
+    templates: List<com.example.core.model.ProgramTemplate>,
+    activeTemplate: com.example.core.model.ProgramTemplate,
     recommendedId: String,
     onSelectTemplate: (String) -> Unit
 ) {

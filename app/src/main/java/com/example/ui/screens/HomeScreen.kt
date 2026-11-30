@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -115,7 +116,8 @@ fun HomeScreen(
     elapsedFlow: StateFlow<Long>? = null,
     muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap(),
     lastCompletedSession: WorkoutSessionEntity? = null,
-    onRepeatLastWorkout: (Long) -> Unit = {}
+    onRepeatLastWorkout: (Long) -> Unit = {},
+    onOpenDesignKit: () -> Unit = {}
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
@@ -252,6 +254,31 @@ fun HomeScreen(
                                     color = extras.accent
                                 )
                             }
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .pressScaleClickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenDesignKit()
+                            }
+                            .testTag("home_design_kit_btn"),
+                        shape = CircleShape,
+                        color = extras.accentContainer,
+                        border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.5f))
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "UI Kit",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.accent,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                     Surface(

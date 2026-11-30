@@ -1,0 +1,57 @@
+[
+  {
+    "name": "Power Protein Oats",
+    "mealType": "BREAKFAST",
+    "description": "Slow-release oats with whey isolate, banana, and peanut butter.",
+    "totalCalories": 547,
+    "totalProteinG": 40.4,
+    "totalCarbsG": 72.0,
+    "totalFatG": 13.0,
+    "ingredientsSummary": "60g oats, 1 scoop whey, 1 banana, 1 tbsp peanut butter",
+    "isFavorite": true
+  },
+  {
+    "name": "Eggs & Whole Wheat Toast",
+    "mealType": "BREAKFAST",
+    "description": "Classic balanced strength breakfast with avocado.",
+    "totalCalories": 440,
+    "totalProteinG": 22.5,
+    "totalCarbsG": 37.2,
+    "totalFatG": 23.0,
+    "ingredientsSummary": "2 eggs, 2 slices whole wheat bread, 1/2 avocado",
+    "isFavorite": true
+  },
+  {
+    "name": "Chicken, Rice & Broccoli Bowl",
+    "mealType": "LUNCH",
+    "description": "High-protein clean athlete staple bowl.",
+    "totalCalories": 620,
+    "totalProteinG": 55.5,
+    "totalCarbsG": 67.2,
+    "totalFatG": 12.6,
+    "ingredientsSummary": "150g grilled chicken, 200g white rice, 150g broccoli, 1/2 tbsp olive oil",
+    "isFavorite": true
+  },
+  {
+    "name": "Salmon & Sweet Potato Plate",
+    "mealType": "DINNER",
+    "description": "Omega-3 rich recovery dinner with greens.",
+    "totalCalories": 540,
+    "totalProteinG": 37.1,
+    "totalCarbsG": 42.2,
+    "totalFatG": 24.8,
+    "ingredientsSummary": "150g Atlantic salmon, 180g sweet potato, 120g asparagus",
+    "isFavorite": true
+  },
+  {
+    "name": "Greek Yogurt Berry Parfait",
+    "mealType": "SNACK",
+    "description": "High-protein afternoon recovery snack.",
+    "totalCalories": 290,
+    "totalProteinG": 24.2,
+    "totalCarbsG": 27.8,
+    "totalFatG": 9.0,
+    "ingredientsSummary": "200g Greek yogurt, 100g blueberries, 15g almonds, 1 tsp honey",
+    "isFavorite": true
+  }
+]

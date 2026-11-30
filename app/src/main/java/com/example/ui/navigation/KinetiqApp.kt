@@ -68,6 +68,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.core.designsystem.preview.DesignKitPreviewScreen
 import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.SetType
 import com.example.ui.components.pressScaleClickable
@@ -124,6 +125,7 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
 
     val selectedNutritionDate by vm.selectedNutritionDate.collectAsStateWithLifecycle()
     val showLiveWorkout by vm.showLiveWorkout.collectAsStateWithLifecycle()
+    val showDesignKitPreview by vm.showDesignKitPreview.collectAsStateWithLifecycle()
     val completionSummary by vm.completionSummary.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -167,6 +169,7 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
             Brush.verticalGradient(listOf(extras.cardRimTop, extras.cardRimBottom))
         }
 
+        Box(modifier = Modifier.fillMaxSize()) {
         if (showOnboarding) {
             OnboardingScreen(
                 initialProfile = profile,
@@ -175,7 +178,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                     { a, m, h, w, act, g -> vm.estimateNutritionTargets(a, m, h, w, act, g) }
                 },
                 onComplete = remember(vm) { { p, tid -> vm.completeOnboarding(p, tid) } },
-                onSkip = { vm.completeOnboarding(profile.copy(hasCompletedOnboarding = true), null) }
+                onSkip = { vm.completeOnboarding(profile.copy(hasCompletedOnboarding = true), null) },
+                onOpenDesignKit = remember(vm) { { vm.openDesignKitPreview() } }
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -351,7 +355,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     elapsedFlow = vm.activeElapsedSeconds,
                                     muscleVolumeThisWeek = muscleVolumeThisWeek,
                                     lastCompletedSession = completedSessions.firstOrNull(),
-                                    onRepeatLastWorkout = remember<(Long) -> Unit>(vm) { { vm.repeatWorkoutSession(it) } }
+                                    onRepeatLastWorkout = remember<(Long) -> Unit>(vm) { { vm.repeatWorkoutSession(it) } },
+                                    onOpenDesignKit = remember(vm) { { vm.openDesignKitPreview() } }
                                 )
                             }
 
@@ -459,7 +464,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     onExportBackup = remember(vm) { { vm.exportBackup(it) } },
                                     onImportBackup = remember(vm) { { vm.importBackup(it) } },
                                     onResetData = remember(vm) { { vm.resetAllData() } },
-                                    onReopenOnboarding = remember<() -> Unit>(vm) { { vm.reopenOnboarding() } }
+                                    onReopenOnboarding = remember<() -> Unit>(vm) { { vm.reopenOnboarding() } },
+                                    onOpenDesignKit = remember<() -> Unit>(vm) { { vm.openDesignKitPreview() } }
                                 )
                             }
                         }
@@ -527,6 +533,16 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                 )
             }
             }
+        }
+        AnimatedVisibility(
+            visible = showDesignKitPreview,
+            enter = fadeIn(animationSpec = tween(160)),
+            exit = fadeOut(animationSpec = tween(160))
+        ) {
+            DesignKitPreviewScreen(
+                onClose = { vm.closeDesignKitPreview() }
+            )
+        }
         }
     }
 }
