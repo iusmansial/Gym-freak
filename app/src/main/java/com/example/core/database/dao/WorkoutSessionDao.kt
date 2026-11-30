@@ -21,6 +21,12 @@ data class HistoricalSetTuple(
     val durationSeconds: Int?
 )
 
+/** SQL-aggregated weekly working set count per muscle category (`SetType != WARMUP`). */
+data class MuscleSetCountTuple(
+    val muscleGroup: String,
+    val setCount: Int
+)
+
 @Dao
 interface WorkoutSessionDao {
     @Query("SELECT * FROM workout_sessions WHERE status IN ('ACTIVE', 'PAUSED') ORDER BY startTimeMillis DESC LIMIT 1")
@@ -40,6 +46,38 @@ interface WorkoutSessionDao {
 
     @Query("SELECT COUNT(*) FROM workout_sessions WHERE status = 'COMPLETED'")
     fun observeTotalCompletedCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT se.muscleGroup AS muscleGroup, COUNT(ws.id) AS setCount
+        FROM workout_sets ws
+        INNER JOIN session_exercises se ON ws.sessionExerciseId = se.id
+        INNER JOIN workout_sessions s ON se.sessionId = s.id
+        WHERE s.status = 'COMPLETED'
+          AND s.dateIso >= :startIso
+          AND se.isSkipped = 0
+          AND ws.isCompleted = 1
+          AND ws.setType != 'WARMUP'
+        GROUP BY se.muscleGroup
+        ORDER BY setCount DESC
+        """
+    )
+    fun observeMuscleWorkingSetCountsSince(startIso: String): Flow<List<MuscleSetCountTuple>>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(COALESCE(ws.weightKg, 0.0) * ws.actualReps), 0.0)
+        FROM workout_sets ws
+        INNER JOIN session_exercises se ON ws.sessionExerciseId = se.id
+        INNER JOIN workout_sessions s ON se.sessionId = s.id
+        WHERE s.status = 'COMPLETED'
+          AND s.dateIso >= :startIso
+          AND se.isSkipped = 0
+          AND ws.isCompleted = 1
+          AND ws.setType != 'WARMUP'
+        """
+    )
+    fun observeWeeklyVolumeSince(startIso: String): Flow<Double>
 
     @Query("SELECT * FROM workout_sessions WHERE id = :sessionId")
     suspend fun getSessionById(sessionId: Long): WorkoutSessionEntity?

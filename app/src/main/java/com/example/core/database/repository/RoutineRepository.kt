@@ -31,6 +31,9 @@ class RoutineRepository(
     fun observeSchedulesForPlan(planId: Long): Flow<List<WeeklyScheduleEntity>> =
         planDao.observeSchedulesForPlan(planId)
 
+    fun observeRoutineExercises(routineId: Long): Flow<List<RoutineExerciseEntity>> =
+        planDao.observeRoutineExercises(routineId)
+
     suspend fun createTrainingPlan(name: String, description: String, activate: Boolean): Long =
         db.withTransaction {
             val id = planDao.insertPlan(

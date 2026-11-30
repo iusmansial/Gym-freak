@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.theme.KinetiqMotion
@@ -82,6 +83,7 @@ fun KinetiqBottomNavBar(
                             .defaultMinSize(minWidth = KinetiqSpacing.MinTouchTarget, minHeight = 56.dp)
                             .clip(RoundedCornerShape(KinetiqSpacing.RadiusControl))
                             .kinetiqPressClickable(scaleDown = 0.96f) { onSelect(dest.route) }
+                            .testTag("nav_${dest.route}")
                             .padding(vertical = KinetiqSpacing.Space4),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center

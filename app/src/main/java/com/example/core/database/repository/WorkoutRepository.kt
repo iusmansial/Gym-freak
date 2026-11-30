@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.core.common.DateUtils
 import com.example.core.database.KinetiqDatabase
 import com.example.core.database.dao.HistoricalSetTuple
+import com.example.core.database.dao.MuscleSetCountTuple
 import com.example.core.database.entity.ExerciseEntity
 import com.example.core.database.entity.SessionExerciseEntity
 import com.example.core.database.entity.WorkoutSessionEntity
@@ -31,6 +32,12 @@ class WorkoutRepository(
 
     fun observeSessionsBetween(startIso: String, endIso: String): Flow<List<WorkoutSessionEntity>> =
         sessionDao.observeSessionsBetween(startIso, endIso)
+
+    fun observeMuscleWorkingSetCountsSince(startIso: String): Flow<List<MuscleSetCountTuple>> =
+        sessionDao.observeMuscleWorkingSetCountsSince(startIso)
+
+    fun observeWeeklyVolumeSince(startIso: String): Flow<Double> =
+        sessionDao.observeWeeklyVolumeSince(startIso)
 
     fun observeSessionExercises(sessionId: Long): Flow<List<SessionExerciseEntity>> =
         sessionDao.observeSessionExercises(sessionId)

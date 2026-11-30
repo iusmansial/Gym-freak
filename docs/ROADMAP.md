@@ -56,16 +56,16 @@
 - **Dependencies:** Stage 1 (`AppContainer`, `UserPreferencesDataStore`, `core/designsystem`, `RoutineRepository`, `WorkoutRepository`, `NutritionRepository`).
 
 ### Deliverables
-- [ ] **Navigation Shell & Zero-Flash Boot (`navigation/`, `MainActivity.kt`):**
+- [x] **Navigation Shell & Zero-Flash Boot (`navigation/`, `MainActivity.kt`):**
   - Refactor `KinetiqApp.kt` (`532` lines) into `navigation/{KinetiqRoutes,KinetiqNavHost,KinetiqAppShell}.kt` (each `<= 250` lines), removing all 17 root `StateFlow` collectors and screen prop drilling.
   - Replace the floating `10.dp` shadow capsule bottom bar with docked `KinetiqBottomNavBar` (`1.dp` top hairline divider, `>=48.dp` nav items).
   - Gate initial route via synchronous/splash-held `DataStore` `hasCompletedOnboarding` check so first-time users land cleanly on Onboarding without a Home flash.
-- [ ] **Glanceable Home Hub (`feature/home/`):**
+- [x] **Glanceable Home Hub (`feature/home/`):**
   - Replace monolithic `HomeScreen.kt` (`1,126` lines) with `feature/home/{HomeRoute,HomeScreen,HomeViewModel,HomeUiState,WeekCadenceStrip,TodayWorkoutHeroCard,HomeActivitySummaryCard,HomeNutritionCard,HomeHydrationStrip}.kt` (each `<= 250` lines).
   - Implement `HomeViewModel` consuming date-bounded SQL queries for today's nutrition/water, active plan schedule, active session, and 7-day cadence.
   - Implement **Compassionate Streak Engine** (`core/common/PrCalculator.kt` / `domain/WeeklyCadenceUseCase.kt`, `<= 150` lines) respecting scheduled Rest Days in `WeeklyScheduleEntity` so planned rest does not break user streaks.
   - Position primary `"Start <Routine>"` (`56.dp` `KinetiqPrimaryButton`) and unit-aware quick water chips (`+250 ml` / `+500 ml` in Metric, `+8 oz` / `+16 oz` in Imperial) inside the lower 40% thumb zone.
-- [ ] **3-Step Streamlined Onboarding (`feature/onboarding/`):**
+- [x] **3-Step Streamlined Onboarding (`feature/onboarding/`):**
   - Replace `OnboardingScreen.kt` (`1,771` lines) and its duplicated theme swatch map with `feature/onboarding/{OnboardingRoute,OnboardingScreen,OnboardingViewModel,OnboardingIdentityStep,OnboardingTrainingStep,OnboardingPlanStep}.kt` (each `<= 250` lines).
   - Support `2–6` days/week selection, live Mifflin-St Jeor target preview (`core/common/MacroEngine.kt`), polarity picker (`Obsidian Dark`, `Warm Paper Light`, `System`), `PrivacyPolicySheet` access, and 1-tap `Skip`.
 

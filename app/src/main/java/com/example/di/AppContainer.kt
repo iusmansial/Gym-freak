@@ -20,17 +20,26 @@ import com.example.core.datastore.PreferencesRepository
 import com.example.core.datastore.RoomToDataStoreMigrator
 import com.example.core.datastore.UserPreferencesDataStore
 import com.example.core.datastore.kinetiqPreferencesDataStore
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Manual dependency injection container scoped to the Application lifecycle. */
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    private val databaseOverride: KinetiqDatabase? = null,
+    private val dataStoreOverride: UserPreferencesDataStore? = null
+) {
     private val appContext = context.applicationContext
 
+    /** Shared shell flags bridging Stage 2 modular Home/Onboarding with legacy LiveWorkout until Stage 3. */
+    val liveWorkoutOverlayVisible = MutableStateFlow(false)
+    val designKitPreviewVisible = MutableStateFlow(false)
+
     val database: KinetiqDatabase by lazy {
-        KinetiqDatabase.getInstance(appContext)
+        databaseOverride ?: KinetiqDatabase.getInstance(appContext)
     }
 
     val preferencesDataStore: UserPreferencesDataStore by lazy {
-        UserPreferencesDataStore(appContext.kinetiqPreferencesDataStore)
+        dataStoreOverride ?: UserPreferencesDataStore(appContext.kinetiqPreferencesDataStore)
     }
 
     val preferencesRepository: PreferencesRepository by lazy {

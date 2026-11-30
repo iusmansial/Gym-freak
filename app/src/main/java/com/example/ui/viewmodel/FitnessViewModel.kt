@@ -320,6 +320,12 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
             appContainer?.roomToDataStoreMigrator?.migrateIfNeeded()
         }
 
+        viewModelScope.launch {
+            appContainer?.liveWorkoutOverlayVisible?.collect { visible ->
+                _showLiveWorkout.value = visible
+            }
+        }
+
         // Sync elapsed seconds whenever an active session is restored from DB
         viewModelScope.launch {
             activeSession.collect { session ->
@@ -379,12 +385,19 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         _completionSummary.value = null
     }
 
+    private fun setLiveOverlay(visible: Boolean) {
+        _showLiveWorkout.value = visible
+        appContainer?.liveWorkoutOverlayVisible?.value = visible
+    }
+
     fun openDesignKitPreview() {
         _showDesignKitPreview.value = true
+        appContainer?.designKitPreviewVisible?.value = true
     }
 
     fun closeDesignKitPreview() {
         _showDesignKitPreview.value = false
+        appContainer?.designKitPreviewVisible?.value = false
     }
 
     // --- Profile & Settings ---
@@ -518,44 +531,44 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     // --- Live Workout Tracker ---
     fun openLiveWorkout() {
-        _showLiveWorkout.value = true
+        setLiveOverlay(true)
     }
 
     fun minimizeLiveWorkout() {
-        _showLiveWorkout.value = false
+        setLiveOverlay(false)
     }
 
     fun startWorkoutFromRoutine(routineId: Long) = viewModelScope.launch {
         if (activeSession.value != null) {
-            _showLiveWorkout.value = true
+            setLiveOverlay(true)
             return@launch
         }
         val id = repository.startWorkoutFromRoutine(routineId)
         if (id != null) {
             _activeElapsedSeconds.value = 0L
-            _showLiveWorkout.value = true
+            setLiveOverlay(true)
         }
     }
 
     fun startQuickWorkout() = viewModelScope.launch {
         if (activeSession.value != null) {
-            _showLiveWorkout.value = true
+            setLiveOverlay(true)
             return@launch
         }
         repository.startQuickEmptyWorkout()
         _activeElapsedSeconds.value = 0L
-        _showLiveWorkout.value = true
+        setLiveOverlay(true)
     }
 
     fun repeatWorkoutSession(sessionId: Long) = viewModelScope.launch {
         if (activeSession.value != null) {
-            _showLiveWorkout.value = true
+            setLiveOverlay(true)
             return@launch
         }
         val newId = repository.repeatSession(sessionId)
         if (newId != null) {
             _activeElapsedSeconds.value = 0L
-            _showLiveWorkout.value = true
+            setLiveOverlay(true)
             showMessage("Repeated workout started")
         }
     }
@@ -641,7 +654,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
         val completed = repository.finishSession(session, _activeElapsedSeconds.value, notes)
         _restTimer.value = RestTimerState()
-        _showLiveWorkout.value = false
+        setLiveOverlay(false)
 
         // Count newly broken PRs in this session (excluding warm-up sets)
         val currentSessionExercises = allSessionExercises.value.filter { it.sessionId == session.id && !it.isSkipped }
@@ -678,7 +691,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         val session = activeSession.value ?: return@launch
         repository.cancelSession(session.id)
         _restTimer.value = RestTimerState()
-        _showLiveWorkout.value = false
+        setLiveOverlay(false)
         showMessage("Workout cancelled")
     }
 
@@ -889,7 +902,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         repository.resetAllData()
         preferencesRepository?.resetAll()
         _restTimer.value = RestTimerState()
-        _showLiveWorkout.value = false
+        setLiveOverlay(false)
         showMessage("Application data reset to defaults")
     }
 
