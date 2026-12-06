@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WaterLogEntity::class,
         BodyProgressEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class KinetiqDatabase : RoomDatabase() {
@@ -68,6 +68,14 @@ abstract class KinetiqDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE workout_sets ADD COLUMN rpe REAL")
+                db.execSQL("ALTER TABLE routine_exercises ADD COLUMN supersetGroupId TEXT")
+                db.execSQL("ALTER TABLE session_exercises ADD COLUMN supersetGroupId TEXT")
+            }
+        }
+
         fun getInstance(context: Context): KinetiqDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -75,7 +83,7 @@ abstract class KinetiqDatabase : RoomDatabase() {
                     KinetiqDatabase::class.java,
                     "kinetiq_fitness.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { INSTANCE = it }

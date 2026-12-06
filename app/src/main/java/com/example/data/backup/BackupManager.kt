@@ -36,7 +36,7 @@ class BackupManager(
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
         root.put("app", "Kinetiq")
-        root.put("schemaVersion", 3)
+        root.put("schemaVersion", 4)
         root.put("exportedAtMillis", System.currentTimeMillis())
 
         db.userProfileDao().getProfileOnce()?.let { p ->
@@ -124,6 +124,7 @@ class BackupManager(
                     put("targetWeightKg", re.targetWeightKg ?: JSONObject.NULL)
                     put("restSeconds", re.restSeconds)
                     put("notes", re.notes)
+                    put("supersetGroupId", re.supersetGroupId ?: JSONObject.NULL)
                 })
             }
         })
@@ -170,6 +171,7 @@ class BackupManager(
                     put("restSeconds", se.restSeconds)
                     put("isSkipped", se.isSkipped)
                     put("notes", se.notes)
+                    put("supersetGroupId", se.supersetGroupId ?: JSONObject.NULL)
                 })
             }
         })
@@ -186,6 +188,7 @@ class BackupManager(
                     put("isCompleted", ws.isCompleted)
                     put("completedAtMillis", ws.completedAtMillis ?: JSONObject.NULL)
                     put("setType", ws.setType)
+                    put("rpe", ws.rpe ?: JSONObject.NULL)
                 })
             }
         })
@@ -424,7 +427,8 @@ class BackupManager(
                     targetReps = o.optInt("targetReps", 10),
                     targetWeightKg = o.optNullableDouble("targetWeightKg"),
                     restSeconds = o.optInt("restSeconds", 90),
-                    notes = o.optString("notes", "")
+                    notes = o.optString("notes", ""),
+                    supersetGroupId = o.optNullableString("supersetGroupId")
                 )
             }
         }
@@ -479,7 +483,8 @@ class BackupManager(
                         orderIndex = o.optInt("orderIndex", i),
                         restSeconds = o.optInt("restSeconds", 90),
                         isSkipped = o.optBoolean("isSkipped", false),
-                        notes = o.optString("notes", "")
+                        notes = o.optString("notes", ""),
+                        supersetGroupId = o.optNullableString("supersetGroupId")
                     )
                 )
             }
@@ -498,7 +503,8 @@ class BackupManager(
                     weightKg = o.optNullableDouble("weightKg"),
                     isCompleted = o.optBoolean("isCompleted", false),
                     completedAtMillis = o.optNullableLong("completedAtMillis"),
-                    setType = o.optString("setType", SetType.WORKING.name)
+                    setType = o.optString("setType", SetType.WORKING.name),
+                    rpe = o.optNullableDouble("rpe")
                 )
             }
         }
@@ -651,5 +657,10 @@ class BackupManager(
     private fun JSONObject.optNullableLong(key: String): Long? {
         if (!has(key) || isNull(key)) return null
         return optLong(key)
+    }
+
+    private fun JSONObject.optNullableString(key: String): String? {
+        if (!has(key) || isNull(key)) return null
+        return optString(key).takeIf { it.isNotBlank() }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +71,7 @@ import com.example.ui.components.KinetiqHeroCard
 import com.example.ui.components.KinetiqSquircleLarge
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.LocalBottomBarClearance
 import com.example.ui.components.MacroProgressBar
 import com.example.ui.components.MuscleCategoryThumbnail
 import com.example.ui.components.SectionHeader
@@ -195,11 +198,17 @@ fun HomeScreen(
     val waterProgress = if (profile.waterTargetMl > 0) todayWaterMl.toFloat() / profile.waterTargetMl else 0f
     val weekProgress = completedThisWeekCount.toFloat() / scheduledWorkoutsThisWeek.toFloat()
 
+    val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 16.dp,
+            bottom = 16.dp + bottomClearance
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. Editorial Header + Streak Badge
@@ -752,7 +761,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "WEEKLY MUSCLE FOCUS",
                                 style = MaterialTheme.typography.labelMedium,
@@ -766,6 +775,22 @@ fun HomeScreen(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onNavigateToProgress()
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("home_muscle_map_btn")
+                        ) {
+                            Text(
+                                text = "Muscle Map",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = extras.accent,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }

@@ -132,7 +132,8 @@ data class RoutineExerciseEntity(
     val targetReps: Int = 10,
     val targetWeightKg: Double? = null,
     val restSeconds: Int = 90,
-    val notes: String = ""
+    val notes: String = "",
+    val supersetGroupId: String? = null
 )
 
 @Entity(
@@ -205,7 +206,8 @@ data class SessionExerciseEntity(
     val orderIndex: Int,
     val restSeconds: Int = 90,
     val isSkipped: Boolean = false,
-    val notes: String = ""
+    val notes: String = "",
+    val supersetGroupId: String? = null
 ) {
     fun muscleEnum(): MuscleGroup = runCatching { MuscleGroup.valueOf(muscleGroup) }.getOrDefault(MuscleGroup.FULL_BODY)
 }
@@ -231,7 +233,8 @@ data class WorkoutSetEntity(
     val weightKg: Double? = null,
     val isCompleted: Boolean = false,
     val completedAtMillis: Long? = null,
-    val setType: String = SetType.WORKING.name
+    val setType: String = SetType.WORKING.name,
+    val rpe: Double? = null
 ) {
     fun setTypeEnum(): SetType = SetType.fromStored(setType)
 }

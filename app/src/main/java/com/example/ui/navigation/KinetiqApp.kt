@@ -1,64 +1,38 @@
 package com.example.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -70,7 +44,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.SetType
-import com.example.ui.components.pressScaleClickable
+import com.example.ui.components.BottomGlassFadeVeil
+import com.example.ui.components.LiquidGlassNavBar
+import com.example.ui.components.LiquidGlassNavDestination
+import com.example.ui.components.LiquidGlassNavigationRail
+import com.example.ui.components.LocalBottomBarClearance
 import com.example.ui.icons.KinetiqIcons
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveWorkoutScreen
@@ -81,7 +59,6 @@ import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.WorkoutCompletionDialog
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.KinetiqTheme
-import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.viewmodel.FitnessViewModel
 import com.example.ui.viewmodel.RestTimerState
 
@@ -90,13 +67,6 @@ const val ROUTE_WORKOUTS = "workouts"
 const val ROUTE_NUTRITION = "nutrition"
 const val ROUTE_PROGRESS = "progress"
 const val ROUTE_PROFILE = "profile"
-
-private data class BottomDestination(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
-)
 
 @Composable
 fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
@@ -121,6 +91,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
     val previousPerformanceMap by vm.previousPerformanceMap.collectAsStateWithLifecycle()
     val showOnboarding by vm.showOnboarding.collectAsStateWithLifecycle()
     val muscleVolumeThisWeek by vm.muscleVolumeThisWeek.collectAsStateWithLifecycle()
+    val muscleRecoveryMap by vm.muscleRecoveryMap.collectAsStateWithLifecycle()
+    val overloadSuggestions by vm.overloadSuggestions.collectAsStateWithLifecycle()
 
     val selectedNutritionDate by vm.selectedNutritionDate.collectAsStateWithLifecycle()
     val showLiveWorkout by vm.showLiveWorkout.collectAsStateWithLifecycle()
@@ -139,11 +111,11 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
     val navController = rememberNavController()
     val destinations = remember {
         listOf(
-            BottomDestination(ROUTE_HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-            BottomDestination(ROUTE_WORKOUTS, "Workouts", KinetiqIcons.FullBody, KinetiqIcons.FullBody),
-            BottomDestination(ROUTE_NUTRITION, "Nutrition", KinetiqIcons.Nutrition, KinetiqIcons.Nutrition),
-            BottomDestination(ROUTE_PROGRESS, "Progress", KinetiqIcons.Progress, KinetiqIcons.Progress),
-            BottomDestination(ROUTE_PROFILE, "Profile", Icons.Rounded.Person, Icons.Outlined.Person)
+            LiquidGlassNavDestination(ROUTE_HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+            LiquidGlassNavDestination(ROUTE_WORKOUTS, "Workouts", KinetiqIcons.FullBody, KinetiqIcons.FullBody),
+            LiquidGlassNavDestination(ROUTE_NUTRITION, "Nutrition", KinetiqIcons.Nutrition, KinetiqIcons.Nutrition),
+            LiquidGlassNavDestination(ROUTE_PROGRESS, "Progress", KinetiqIcons.Progress, KinetiqIcons.Progress),
+            LiquidGlassNavDestination(ROUTE_PROFILE, "Profile", Icons.Rounded.Person, Icons.Outlined.Person)
         )
     }
 
@@ -158,13 +130,12 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
     }
 
     KinetiqTheme(themeMode = profile.themeEnum()) {
-        val extras = KinetiqThemeExtras.colors
-        val haptics = LocalHapticFeedback.current
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentDestination = navBackStackEntry?.destination
-        val capsuleSurface = if (extras.isDark) extras.cardSurfaceElevated else extras.cardSurface
-        val rimBrush = remember(extras.cardRimTop, extras.cardRimBottom) {
-            Brush.verticalGradient(listOf(extras.cardRimTop, extras.cardRimBottom))
+        val selectedIndex = remember(currentDestination, destinations) {
+            destinations.indexOfFirst { dest ->
+                currentDestination?.hierarchy?.any { it.route == dest.route } == true
+            }.coerceAtLeast(0)
         }
 
         if (showOnboarding) {
@@ -181,144 +152,41 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
             Box(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val useRail = maxWidth >= 680.dp
+                val systemNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val bottomClearance = if (useRail) 0.dp else 94.dp + systemNavBottom
 
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (useRail) {
-                        Row(modifier = Modifier.fillMaxHeight()) {
-                            NavigationRail(
-                                containerColor = extras.cardSurface
-                            ) {
-                                destinations.forEach { dest ->
-                                    val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            navigateTo(dest.route)
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = dest.label,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        },
-                                        label = { Text(dest.label, style = MaterialTheme.typography.labelSmall) },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = extras.accent,
-                                            selectedTextColor = extras.accent,
-                                            unselectedIconColor = extras.textMuted,
-                                            unselectedTextColor = extras.textMuted,
-                                            indicatorColor = extras.accentContainer
-                                        ),
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .testTag("nav_${dest.route}")
-                                    )
-                                }
-                            }
-                            VerticalDivider(
-                                thickness = 0.5.dp,
-                                color = extras.subtleBorder
+                CompositionLocalProvider(LocalBottomBarClearance provides bottomClearance) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useRail) {
+                            LiquidGlassNavigationRail(
+                                destinations = destinations,
+                                selectedIndex = selectedIndex,
+                                onSelectDestination = navigateTo
                             )
                         }
-                    }
 
-                    Scaffold(
-                        modifier = Modifier.weight(1f),
-                        contentWindowInsets = WindowInsets.safeDrawing,
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
-                        bottomBar = {
-                            if (!useRail) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .navigationBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                ) {
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(28.dp),
-                                        color = capsuleSurface,
-                                        shadowElevation = 10.dp,
-                                        border = BorderStroke(0.75.dp, rimBrush)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 6.dp, vertical = 6.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            destinations.forEach { dest ->
-                                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                                                val pillColor by animateColorAsState(
-                                                    targetValue = if (selected) extras.accentContainer else Color.Transparent,
-                                                    animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                                        stiffness = Spring.StiffnessMedium
-                                                    ),
-                                                    label = "nav_pill_${dest.route}"
-                                                )
-                                                val contentTint by animateColorAsState(
-                                                    targetValue = if (selected) extras.accent else extras.textMuted,
-                                                    animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                                        stiffness = Spring.StiffnessMedium
-                                                    ),
-                                                    label = "nav_tint_${dest.route}"
-                                                )
-
-                                                Column(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                        .clip(RoundedCornerShape(22.dp))
-                                                        .background(pillColor)
-                                                        .pressScaleClickable(scaleDown = 0.95f) {
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            navigateTo(dest.route)
-                                                        }
-                                                        .padding(vertical = 6.dp, horizontal = 2.dp)
-                                                        .testTag("nav_${dest.route}"),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                        contentDescription = dest.label,
-                                                        tint = contentTint,
-                                                        modifier = Modifier.size(21.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    Text(
-                                                        text = dest.label,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                                        ),
-                                                        color = contentTint,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    ) { innerPadding ->
-                        NavHost(
-                            navController = navController,
-                            startDestination = ROUTE_HOME,
-                            enterTransition = { fadeIn(animationSpec = tween(140)) },
-                            exitTransition = { fadeOut(animationSpec = tween(140)) },
-                            popEnterTransition = { fadeIn(animationSpec = tween(140)) },
-                            popExitTransition = { fadeOut(animationSpec = tween(140)) },
+                        Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
+                                .weight(1f)
+                                .fillMaxHeight()
                         ) {
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize(),
+                                contentWindowInsets = WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                )
+                            ) { innerPadding ->
+                                NavHost(
+                                    navController = navController,
+                                    startDestination = ROUTE_HOME,
+                                    enterTransition = { fadeIn(animationSpec = tween(140)) },
+                                    exitTransition = { fadeOut(animationSpec = tween(140)) },
+                                    popEnterTransition = { fadeIn(animationSpec = tween(140)) },
+                                    popExitTransition = { fadeOut(animationSpec = tween(140)) },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding)
+                                ) {
                             composable(ROUTE_HOME) {
                                 val onStartRoutine = remember<(Long) -> Unit>(vm) { { id -> vm.startWorkoutFromRoutine(id) } }
                                 val onResumeActive = remember<() -> Unit>(vm) { { vm.openLiveWorkout() } }
@@ -445,7 +313,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     personalRecords = personalRecords,
                                     onAddBodyProgress = remember(vm) { { entry, uri -> vm.addBodyProgress(entry, uri) } },
                                     onDeleteBodyProgress = remember(vm) { { vm.deleteBodyProgress(it) } },
-                                    muscleVolumeThisWeek = muscleVolumeThisWeek
+                                    muscleVolumeThisWeek = muscleVolumeThisWeek,
+                                    muscleRecoveryMap = muscleRecoveryMap
                                 )
                             }
 
@@ -462,6 +331,31 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     onReopenOnboarding = remember<() -> Unit>(vm) { { vm.reopenOnboarding() } }
                                 )
                             }
+                                }
+                            }
+
+                            if (!useRail) {
+                                BottomGlassFadeVeil(
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                                LiquidGlassNavBar(
+                                    destinations = destinations,
+                                    selectedIndex = selectedIndex,
+                                    onSelectDestination = navigateTo,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                            }
+
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(
+                                        bottom = if (useRail) 16.dp else bottomClearance,
+                                        start = 16.dp,
+                                        end = 16.dp
+                                    )
+                            )
                         }
                     }
                 }
@@ -513,7 +407,12 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                         elapsedSecondsFlow = vm.activeElapsedSeconds,
                         restTimerFlow = vm.restTimer,
                         onUpdateSetType = remember<(WorkoutSetEntity, SetType) -> Unit>(vm) { { s, t -> vm.updateSetType(s, t) } },
-                        personalRecords = personalRecords
+                        personalRecords = personalRecords,
+                        overloadSuggestions = overloadSuggestions,
+                        onUpdateSetRpe = remember<(WorkoutSetEntity, Double?) -> Unit>(vm) { { s, rpe -> vm.updateSetRpe(s, rpe) } },
+                        onGenerateWarmups = remember<(Long) -> Unit>(vm) { { seId -> vm.generateWarmupSets(seId) } },
+                        onToggleSupersetWithNext = remember<(Long) -> Unit>(vm) { { seId -> vm.toggleSupersetWithNext(seId) } },
+                        onUnlinkSuperset = remember<(Long) -> Unit>(vm) { { seId -> vm.unlinkSuperset(seId) } }
                     )
                 }
             }

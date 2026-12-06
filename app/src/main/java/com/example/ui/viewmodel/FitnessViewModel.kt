@@ -32,6 +32,9 @@ import com.example.data.model.ActivityLevel
 import com.example.data.model.FitnessGoal
 import com.example.data.model.MealType
 import com.example.data.model.MuscleGroup
+import com.example.data.model.MuscleRecoveryStatus
+import com.example.data.model.ProGymAnalytics
+import com.example.data.model.ProgressiveOverloadHint
 import com.example.data.model.SessionStatus
 import com.example.data.model.SetType
 import com.example.data.model.ThemeMode
@@ -290,15 +293,81 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
                 val bestSet = completedSetsBySe[se.id]
                     ?.maxByOrNull { (it.weightKg ?: 0.0) * 1000 + it.actualReps }
                     ?: return@forEach
+                val rpeSuffix = bestSet.rpe?.let { " @${ProGymAnalytics.formatRpe(it)}" } ?: ""
                 val formatted = if (bestSet.weightKg != null && bestSet.weightKg > 0.0) {
                     val w = com.example.data.model.UnitConverter.formatWeight(bestSet.weightKg, unit)
-                    "$w × ${bestSet.actualReps}"
+                    "$w × ${bestSet.actualReps}$rpeSuffix"
                 } else {
-                    "${bestSet.actualReps} reps"
+                    "${bestSet.actualReps} reps$rpeSuffix"
                 }
                 result[se.exerciseId] = formatted
             }
         result
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val overloadSuggestions: StateFlow<Map<Long, ProgressiveOverloadHint>> = combine(
+        completedSessions,
+        allSessionExercises,
+        allWorkoutSets,
+        profile
+    ) { sessions, sessionExercises, sets, userProfile ->
+        if (sessions.isEmpty() || sessionExercises.isEmpty()) return@combine emptyMap()
+        val sessionTimes = sessions.associate { it.id to it.startTimeMillis }
+        val setsBySe = sets.groupBy { it.sessionExerciseId }
+        val unit = userProfile.unitEnum()
+
+        val result = HashMap<Long, ProgressiveOverloadHint>()
+        sessionExercises
+            .asSequence()
+            .filter { !it.isSkipped && sessionTimes.containsKey(it.sessionId) }
+            .sortedBy { sessionTimes[it.sessionId] ?: 0L }
+            .forEach { se ->
+                val hint = ProGymAnalytics.computeOverloadHint(
+                    recentWorkingSets = setsBySe[se.id].orEmpty(),
+                    isBodyweight = se.isBodyweight,
+                    unitSystem = unit
+                )
+                if (hint != null) {
+                    result[se.exerciseId] = hint
+                }
+            }
+        result
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val muscleRecoveryMap: StateFlow<Map<MuscleGroup, MuscleRecoveryStatus>> = combine(
+        completedSessions,
+        allSessionExercises,
+        allWorkoutSets
+    ) { sessions, sessionExercises, sets ->
+        ProGymAnalytics.computeMuscleRecoveryMap(
+            completedSessions = sessions,
+            sessionExercises = sessionExercises,
+            allSets = sets,
+            nowMillis = System.currentTimeMillis(),
+            weekStartIso = FitnessRepository.dateIsoOffset(-6)
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val sessionAverageRpeMap: StateFlow<Map<Long, Double>> = combine(
+        allSessionExercises,
+        allWorkoutSets
+    ) { sessionExercises, sets ->
+        val seToSession = sessionExercises.associate { it.id to it.sessionId }
+        val rpesBySession = HashMap<Long, MutableList<Double>>()
+        sets.forEach { s ->
+            val rpe = s.rpe
+            if (s.isCompleted && s.setTypeEnum() != SetType.WARMUP && rpe != null) {
+                val sid = seToSession[s.sessionExerciseId] ?: return@forEach
+                rpesBySession.getOrPut(sid) { mutableListOf() }.add(rpe)
+            }
+        }
+        rpesBySession.mapValues { (_, list) -> list.average() }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -535,14 +604,30 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleSetCompleted(set: WorkoutSetEntity, exerciseName: String, restSeconds: Int) = viewModelScope.launch {
         val nowCompleted = !set.isCompleted
+        val session = activeSession.value
+        val nextPartner = if (nowCompleted && session != null) {
+            val sessionEx = allSessionExercises.value.filter { it.sessionId == session.id }
+            val setsBySe = allWorkoutSets.value.groupBy { it.sessionExerciseId }
+            ProGymAnalytics.nextSupersetExerciseInRound(
+                orderedSessionExercises = sessionEx,
+                completedSessionExerciseId = set.sessionExerciseId,
+                setsBySe = setsBySe
+            )
+        } else null
+
         repository.updateWorkoutSet(
             set.copy(
                 isCompleted = nowCompleted,
                 completedAtMillis = if (nowCompleted) System.currentTimeMillis() else null
             )
         )
-        if (nowCompleted && restSeconds > 0) {
-            startRestTimer(restSeconds, exerciseName)
+        if (nowCompleted) {
+            if (nextPartner != null) {
+                val groupTag = nextPartner.supersetGroupId ?: "A"
+                showMessage("Superset $groupTag → Next: ${nextPartner.exerciseName}")
+            } else if (restSeconds > 0) {
+                startRestTimer(restSeconds, exerciseName)
+            }
         }
     }
 
@@ -557,6 +642,32 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     fun updateSetType(set: WorkoutSetEntity, nextType: SetType) = viewModelScope.launch {
         repository.updateWorkoutSet(set.copy(setType = nextType.name))
+    }
+
+    fun updateSetRpe(set: WorkoutSetEntity, rpe: Double?) = viewModelScope.launch {
+        val clamped = rpe?.coerceIn(6.0, 10.0)
+        repository.updateWorkoutSet(set.copy(rpe = clamped))
+    }
+
+    fun generateWarmupSets(sessionExerciseId: Long) = viewModelScope.launch {
+        val added = repository.generateWarmupSetsForExercise(sessionExerciseId, profile.value.unitEnum())
+        if (added > 0) {
+            showMessage("Added $added ramped warm-up set${if (added == 1) "" else "s"}")
+        } else {
+            showMessage("Enter a working weight first to generate warm-ups")
+        }
+    }
+
+    fun toggleSupersetWithNext(sessionExerciseId: Long) = viewModelScope.launch {
+        val session = activeSession.value ?: return@launch
+        val linked = repository.toggleSessionSupersetWithNext(session.id, sessionExerciseId)
+        showMessage(if (linked) "Exercises linked as Superset" else "Superset unlinked")
+    }
+
+    fun unlinkSuperset(sessionExerciseId: Long) = viewModelScope.launch {
+        val session = activeSession.value ?: return@launch
+        repository.unlinkSessionExerciseFromSuperset(session.id, sessionExerciseId)
+        showMessage("Removed from Superset")
     }
 
     fun addSetToExercise(sessionExerciseId: Long, isBodyweight: Boolean) = viewModelScope.launch {

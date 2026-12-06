@@ -82,6 +82,7 @@ import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqSquircleLarge
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.LocalBottomBarClearance
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.pressScaleClickable
 import com.example.ui.theme.AlabasterAccent
@@ -236,11 +237,17 @@ fun ProfileScreen(
         if (uri != null) pendingImportUri = uri
     }
 
+    val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 16.dp,
+            bottom = 16.dp + bottomClearance
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "profile_header", contentType = "profile_header") {

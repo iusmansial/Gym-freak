@@ -18,9 +18,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,13 +37,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -48,11 +55,15 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +112,8 @@ import com.example.data.local.ExerciseEntity
 import com.example.data.local.SessionExerciseEntity
 import com.example.data.local.WorkoutSessionEntity
 import com.example.data.local.WorkoutSetEntity
+import com.example.data.model.ProGymAnalytics
+import com.example.data.model.ProgressiveOverloadHint
 import com.example.data.model.SessionStatus
 import com.example.data.model.SetType
 import com.example.data.model.UnitConverter
@@ -114,6 +127,7 @@ import com.example.ui.components.KinetiqSquircleLarge
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
 import com.example.ui.components.MuscleCategoryThumbnail
+import com.example.ui.components.RpePickerSheet
 import com.example.ui.components.pressScaleClickable
 import com.example.ui.icons.KinetiqIcons
 import com.example.ui.theme.KinetiqThemeExtras
@@ -162,7 +176,12 @@ fun LiveWorkoutScreen(
     elapsedSecondsFlow: StateFlow<Long>? = null,
     restTimerFlow: StateFlow<RestTimerState>? = null,
     onUpdateSetType: (WorkoutSetEntity, SetType) -> Unit = { _, _ -> },
-    personalRecords: List<ExerciseRecord> = emptyList()
+    personalRecords: List<ExerciseRecord> = emptyList(),
+    overloadSuggestions: Map<Long, ProgressiveOverloadHint> = emptyMap(),
+    onUpdateSetRpe: (WorkoutSetEntity, Double?) -> Unit = { _, _ -> },
+    onGenerateWarmups: (Long) -> Unit = {},
+    onToggleSupersetWithNext: (Long) -> Unit = {},
+    onUnlinkSuperset: (Long) -> Unit = {}
 ) {
     BackHandler { onMinimize() }
 
@@ -191,6 +210,7 @@ fun LiveWorkoutScreen(
     var showRestPresetsSheet by remember { mutableStateOf(false) }
     var plateCalcTarget by remember { mutableStateOf<Pair<Double, ((Double) -> Unit)?>?>(null) }
     var formCoachTarget by remember { mutableStateOf<ExerciseEntity?>(null) }
+    var rpePickerTarget by remember { mutableStateOf<Pair<WorkoutSetEntity, String>?>(null) }
 
     Column(
         modifier = Modifier
@@ -316,11 +336,11 @@ fun LiveWorkoutScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(
+                itemsIndexed(
                     items = sessionExercises,
-                    key = { it.id },
-                    contentType = { "live_exercise_card" }
-                ) { se ->
+                    key = { _, it -> it.id },
+                    contentType = { _, _ -> "live_exercise_card" }
+                ) { index, se ->
                     val sets = remember(se.id, setsBySe) {
                         setsBySe[se.id].orEmpty().sortedBy { it.setNumber }
                     }
@@ -328,13 +348,26 @@ fun LiveWorkoutScreen(
                         previousPerformanceMap[se.exerciseId] ?: previousPerformanceLookup(se.exerciseId)
                     }
                     val priorBest1Rm = prBest1RmMap[se.exerciseId]
+                    val overloadHint = overloadSuggestions[se.exerciseId]
                     val libraryExercise = exerciseLibraryMap[se.exerciseId]
+                    val supersetGroup = se.supersetGroupId
+                    val isFirstInSuperset = supersetGroup != null &&
+                        (index == 0 || sessionExercises[index - 1].supersetGroupId != supersetGroup)
+                    val isLinkedWithNext = index < sessionExercises.lastIndex &&
+                        supersetGroup != null &&
+                        sessionExercises[index + 1].supersetGroupId == supersetGroup
+                    val hasNextExercise = index < sessionExercises.lastIndex
+
                     LiveExerciseCard(
                         sessionExercise = se,
                         sets = sets,
                         unitSystem = unitSystem,
                         previousPerformance = prevText,
+                        overloadHint = overloadHint,
                         priorBest1Rm = priorBest1Rm,
+                        isFirstInSuperset = isFirstInSuperset,
+                        isLinkedWithNext = isLinkedWithNext,
+                        hasNextExercise = hasNextExercise,
                         onToggleSet = { set ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onToggleSetCompleted(set, se.exerciseName, se.restSeconds)
@@ -344,13 +377,36 @@ fun LiveWorkoutScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onUpdateSetType(set, nextType)
                         },
+                        onOpenRpePicker = { set ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            rpePickerTarget = set to se.exerciseName
+                        },
                         onApplyPreviousToUncompleted = { prevWeightKg, prevReps ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            sets.filter { !it.isCompleted }.forEach { s ->
+                            sets.filter { !it.isCompleted && it.setTypeEnum() != SetType.WARMUP }.forEach { s ->
                                 val targetW = if (se.isBodyweight) null else (prevWeightKg ?: s.weightKg)
                                 val targetR = prevReps ?: s.actualReps
                                 onUpdateSetValues(s, targetW, targetR)
                             }
+                        },
+                        onApplyOverloadHint = { hint ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            sets.filter { !it.isCompleted && it.setTypeEnum() != SetType.WARMUP }.forEach { s ->
+                                val targetW = if (se.isBodyweight) null else (hint.suggestedWeightKg ?: s.weightKg)
+                                onUpdateSetValues(s, targetW, hint.suggestedReps)
+                            }
+                        },
+                        onGenerateWarmups = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onGenerateWarmups(se.id)
+                        },
+                        onToggleSupersetWithNext = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSupersetWithNext(se.id)
+                        },
+                        onUnlinkSuperset = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUnlinkSuperset(se.id)
                         },
                         onOpenPlateCalc = {
                             val seedWeight = sets.firstOrNull { !it.isCompleted && (it.weightKg ?: 0.0) > 0.0 }?.weightKg
@@ -619,6 +675,20 @@ fun LiveWorkoutScreen(
         FormCoachModalSheet(
             exercise = formCoachTarget!!,
             onDismiss = { formCoachTarget = null }
+        )
+    }
+
+    if (rpePickerTarget != null) {
+        val (targetSet, exName) = rpePickerTarget!!
+        RpePickerSheet(
+            exerciseName = exName,
+            setNumber = targetSet.setNumber,
+            currentRpe = targetSet.rpe,
+            onSelectRpe = { nextRpe ->
+                onUpdateSetRpe(targetSet, nextRpe)
+                rpePickerTarget = null
+            },
+            onDismiss = { rpePickerTarget = null }
         )
     }
 }
@@ -977,17 +1047,27 @@ private fun parsePreviousPerformance(previous: String?): ParsedPreviousSet {
     return ParsedPreviousSet(weightHint = null, repsHint = repsOnly)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveExerciseCard(
     sessionExercise: SessionExerciseEntity,
     sets: List<WorkoutSetEntity>,
     unitSystem: UnitSystem,
     previousPerformance: String?,
+    overloadHint: ProgressiveOverloadHint?,
     priorBest1Rm: Double?,
+    isFirstInSuperset: Boolean,
+    isLinkedWithNext: Boolean,
+    hasNextExercise: Boolean,
     onToggleSet: (WorkoutSetEntity) -> Unit,
     onUpdateSet: (WorkoutSetEntity, Double?, Int) -> Unit,
     onUpdateSetType: (WorkoutSetEntity, SetType) -> Unit,
+    onOpenRpePicker: (WorkoutSetEntity) -> Unit,
     onApplyPreviousToUncompleted: (Double?, Int?) -> Unit,
+    onApplyOverloadHint: (ProgressiveOverloadHint) -> Unit,
+    onGenerateWarmups: () -> Unit,
+    onToggleSupersetWithNext: () -> Unit,
+    onUnlinkSuperset: () -> Unit,
     onOpenPlateCalc: () -> Unit,
     onOpenFormCoach: () -> Unit,
     onAddSet: () -> Unit,
@@ -1003,6 +1083,15 @@ private fun LiveExerciseCard(
     val allDone = sets.isNotEmpty() && sets.all { it.isCompleted }
     val parsedPrev = remember(previousPerformance) { parsePreviousPerformance(previousPerformance) }
     val hasUncompleted = remember(sets) { sets.any { !it.isCompleted } }
+    val supersetGroup = sessionExercise.supersetGroupId
+    val supersetColor = when (supersetGroup) {
+        "A" -> extras.accent
+        "B" -> extras.hydration
+        "C" -> extras.protein
+        "D" -> extras.success
+        null -> extras.subtleBorder
+        else -> extras.accent
+    }
 
     val summaryText = remember(sets, unitSystem, sessionExercise.isBodyweight) {
         val targetReps = sets.firstOrNull()?.targetReps ?: 10
@@ -1014,220 +1103,355 @@ private fun LiveExerciseCard(
         }
     }
 
-    KinetiqCard(
-        modifier = Modifier.fillMaxWidth(),
-        borderColor = if (allDone) extras.success.copy(alpha = 0.45f) else null
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                MuscleCategoryThumbnail(
-                    muscleGroup = sessionExercise.muscleEnum(),
-                    size = 42.dp,
-                    cornerRadius = 12.dp,
-                    isCompleted = allDone
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (isFirstInSuperset && supersetGroup != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Link,
+                    contentDescription = null,
+                    tint = supersetColor,
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = sessionExercise.exerciseName,
-                        style = MaterialTheme.typography.titleMedium,
-                        textDecoration = if (sessionExercise.isSkipped) TextDecoration.LineThrough else TextDecoration.None,
-                        color = if (sessionExercise.isSkipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (sessionExercise.isSkipped) {
-                                "Skipped"
-                            } else {
-                                "${sets.count { it.isCompleted }}/${sets.size} done • $summaryText"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (allDone) extras.success else MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    text = "SUPERSET $supersetGroup  •  ALTERNATE SETS, REST AFTER ROUND",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = supersetColor,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            if (supersetGroup != null) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(supersetColor)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+
+            KinetiqCard(
+                modifier = Modifier.weight(1f),
+                borderColor = when {
+                    allDone -> extras.success.copy(alpha = 0.45f)
+                    supersetGroup != null -> supersetColor.copy(alpha = 0.4f)
+                    else -> null
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        MuscleCategoryThumbnail(
+                            muscleGroup = sessionExercise.muscleEnum(),
+                            size = 42.dp,
+                            cornerRadius = 12.dp,
+                            isCompleted = allDone
                         )
-                    }
-                    if (previousPerformance != null) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(KinetiqSquircleSmall)
-                                .then(
-                                    if (hasUncompleted) {
-                                        Modifier.pressScaleClickable(scaleDown = 0.96f) {
-                                            val prevKg = parsedPrev.weightHint?.toDoubleOrNull()?.let {
-                                                UnitConverter.toKg(it, unitSystem)
-                                            }
-                                            val prevReps = parsedPrev.repsHint?.toIntOrNull()
-                                            onApplyPreviousToUncompleted(prevKg, prevReps)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (supersetGroup != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = supersetColor.copy(alpha = 0.18f),
+                                        border = BorderStroke(0.5.dp, supersetColor.copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            text = "SS $supersetGroup",
+                                            style = NumericSmallStyle,
+                                            color = supersetColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = sessionExercise.exerciseName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textDecoration = if (sessionExercise.isSkipped) TextDecoration.LineThrough else TextDecoration.None,
+                                    color = if (sessionExercise.isSkipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (sessionExercise.isSkipped) {
+                                        "Skipped"
+                                    } else {
+                                        "${sets.count { it.isCompleted }}/${sets.size} done • $summaryText"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (allDone) extras.success else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (previousPerformance != null || overloadHint != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (previousPerformance != null) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(KinetiqSquircleSmall)
+                                                .then(
+                                                    if (hasUncompleted) {
+                                                        Modifier.pressScaleClickable(scaleDown = 0.96f) {
+                                                            val prevKg = parsedPrev.weightHint?.toDoubleOrNull()?.let {
+                                                                UnitConverter.toKg(it, unitSystem)
+                                                            }
+                                                            val prevReps = parsedPrev.repsHint?.toIntOrNull()
+                                                            onApplyPreviousToUncompleted(prevKg, prevReps)
+                                                        }
+                                                    } else Modifier
+                                                ),
+                                            shape = KinetiqSquircleSmall,
+                                            color = if (hasUncompleted) extras.accentContainer else extras.cardSurfaceElevated,
+                                            border = BorderStroke(
+                                                0.5.dp,
+                                                if (hasUncompleted) extras.accent.copy(alpha = 0.35f) else extras.subtleBorder
+                                            )
+                                        ) {
+                                            Text(
+                                                text = if (hasUncompleted) "Fill Prev: $previousPerformance" else "Prev: $previousPerformance",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (hasUncompleted) extras.accent else extras.textTertiary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
                                         }
-                                    } else Modifier
-                                ),
-                            shape = KinetiqSquircleSmall,
-                            color = if (hasUncompleted) extras.accentContainer else extras.cardSurfaceElevated,
-                            border = BorderStroke(
-                                0.5.dp,
-                                if (hasUncompleted) extras.accent.copy(alpha = 0.35f) else extras.subtleBorder
-                            )
+                                    }
+                                    if (overloadHint != null && hasUncompleted) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(KinetiqSquircleSmall)
+                                                .pressScaleClickable(scaleDown = 0.96f) {
+                                                    onApplyOverloadHint(overloadHint)
+                                                }
+                                                .testTag("overload_chip_${sessionExercise.id}"),
+                                            shape = KinetiqSquircleSmall,
+                                            color = extras.successContainer,
+                                            border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.5f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.TrendingUp,
+                                                    contentDescription = "Progressive overload suggestion",
+                                                    tint = extras.success,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = overloadHint.chipLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extras.success,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!sessionExercise.isBodyweight && !sessionExercise.isSkipped) {
+                            IconButton(
+                                onClick = onOpenPlateCalc,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Calculate,
+                                    contentDescription = "Plate calculator",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onOpenFormCoach,
+                            modifier = Modifier.size(44.dp)
                         ) {
-                            Text(
-                                text = if (hasUncompleted) "Fill Prev: $previousPerformance" else "Prev: $previousPerformance",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasUncompleted) extras.accent else extras.textTertiary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "Form coach",
+                                tint = extras.accent,
+                                modifier = Modifier.size(20.dp)
                             )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Exercise options")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                if (!sessionExercise.isBodyweight && !sessionExercise.isSkipped) {
+                                    DropdownMenuItem(
+                                        text = { Text("Generate Warm-Up Sets") },
+                                        leadingIcon = { Icon(Icons.Rounded.Whatshot, null, tint = extras.hydration) },
+                                        onClick = { menuExpanded = false; onGenerateWarmups() }
+                                    )
+                                }
+                                if (hasNextExercise) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isLinkedWithNext) "Unlink Superset with Next" else "Link Superset with Next") },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (isLinkedWithNext) Icons.Rounded.LinkOff else Icons.Rounded.Link,
+                                                null,
+                                                tint = extras.accent
+                                            )
+                                        },
+                                        onClick = { menuExpanded = false; onToggleSupersetWithNext() }
+                                    )
+                                }
+                                if (supersetGroup != null && !isLinkedWithNext) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove from Superset $supersetGroup") },
+                                        leadingIcon = { Icon(Icons.Rounded.LinkOff, null) },
+                                        onClick = { menuExpanded = false; onUnlinkSuperset() }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Exercise Notes") },
+                                    leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
+                                    onClick = { menuExpanded = false; onEditNotes() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Replace Exercise") },
+                                    leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) },
+                                    onClick = { menuExpanded = false; onReplace() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (sessionExercise.isSkipped) "Restore Exercise" else "Skip Exercise") },
+                                    leadingIcon = { Icon(Icons.Rounded.SkipNext, null) },
+                                    onClick = { menuExpanded = false; onToggleSkip() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { menuExpanded = false; onRemove() }
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!sessionExercise.isBodyweight && !sessionExercise.isSkipped) {
-                    IconButton(
-                        onClick = onOpenPlateCalc,
-                        modifier = Modifier.size(44.dp)
+                if (sessionExercise.notes.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = sessionExercise.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (!sessionExercise.isSkipped) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    // Column headers
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Calculate,
-                            contentDescription = "Plate calculator",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                        Text(
+                            "SET",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(34.dp)
+                        )
+                        if (!sessionExercise.isBodyweight) {
+                            Text(
+                                unitSystem.weightUnit.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            Text(
+                                "TYPE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Text(
+                            "REPS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            "RPE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(46.dp),
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            "DONE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(56.dp),
+                            textAlign = TextAlign.Center
                         )
                     }
-                }
-                IconButton(
-                    onClick = onOpenFormCoach,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = "Form coach",
-                        tint = extras.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "Exercise options")
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        sets.forEach { set ->
+                            LiveSetRow(
+                                set = set,
+                                isBodyweight = sessionExercise.isBodyweight,
+                                unitSystem = unitSystem,
+                                weightGhostPlaceholder = parsedPrev.weightHint ?: "0",
+                                repsGhostPlaceholder = parsedPrev.repsHint ?: "${set.targetReps}",
+                                priorBest1Rm = priorBest1Rm,
+                                canDelete = sets.size > 1,
+                                onToggle = { onToggleSet(set) },
+                                onCycleSetType = {
+                                    val next = when (set.setTypeEnum()) {
+                                        SetType.WORKING -> SetType.WARMUP
+                                        SetType.WARMUP -> SetType.DROP
+                                        SetType.DROP -> SetType.FAILURE
+                                        SetType.FAILURE -> SetType.WORKING
+                                    }
+                                    onUpdateSetType(set, next)
+                                },
+                                onOpenRpePicker = { onOpenRpePicker(set) },
+                                onUpdate = { w, r -> onUpdateSet(set, w, r) },
+                                onDelete = { onDeleteSet(set.id) }
+                            )
+                        }
                     }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Exercise Notes") },
-                        leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
-                        onClick = { menuExpanded = false; onEditNotes() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Replace Exercise") },
-                        leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) },
-                        onClick = { menuExpanded = false; onReplace() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (sessionExercise.isSkipped) "Restore Exercise" else "Skip Exercise") },
-                        leadingIcon = { Icon(Icons.Rounded.SkipNext, null) },
-                        onClick = { menuExpanded = false; onToggleSkip() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = { menuExpanded = false; onRemove() }
-                    )
-                }
-            }
-            }
-        }
-
-        if (sessionExercise.notes.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = sessionExercise.notes,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        if (!sessionExercise.isSkipped) {
-            Spacer(modifier = Modifier.height(12.dp))
-            // Column headers
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "SET",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(34.dp)
-                )
-                if (!sessionExercise.isBodyweight) {
-                    Text(
-                        unitSystem.weightUnit.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center
-                    )
-                } else {
-                    Text(
-                        "TYPE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-                Text(
-                    "REPS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    "DONE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(64.dp),
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sets.forEach { set ->
-                    LiveSetRow(
-                        set = set,
-                        isBodyweight = sessionExercise.isBodyweight,
-                        unitSystem = unitSystem,
-                        weightGhostPlaceholder = parsedPrev.weightHint ?: "0",
-                        repsGhostPlaceholder = parsedPrev.repsHint ?: "${set.targetReps}",
-                        priorBest1Rm = priorBest1Rm,
-                        canDelete = sets.size > 1,
-                        onToggle = { onToggleSet(set) },
-                        onCycleSetType = {
-                            val next = when (set.setTypeEnum()) {
-                                SetType.WORKING -> SetType.WARMUP
-                                SetType.WARMUP -> SetType.DROP
-                                SetType.DROP -> SetType.FAILURE
-                                SetType.FAILURE -> SetType.WORKING
-                            }
-                            onUpdateSetType(set, next)
-                        },
-                        onUpdate = { w, r -> onUpdateSet(set, w, r) },
-                        onDelete = { onDeleteSet(set.id) }
-                    )
-                }
-            }
 
             Spacer(modifier = Modifier.height(10.dp))
             Row(
@@ -1296,6 +1520,8 @@ private fun LiveExerciseCard(
                 }
             }
         }
+            }
+        }
     }
 }
 
@@ -1310,6 +1536,7 @@ private fun LiveSetRow(
     canDelete: Boolean,
     onToggle: () -> Unit,
     onCycleSetType: () -> Unit,
+    onOpenRpePicker: () -> Unit,
     onUpdate: (Double?, Int) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1485,9 +1712,41 @@ private fun LiveSetRow(
             modifier = Modifier.weight(1f)
         )
 
+        // Compact RPE pill button
+        val rpeVal = set.rpe
+        val rpeTint = when {
+            rpeVal == null -> MaterialTheme.colorScheme.onSurfaceVariant
+            rpeVal <= 7.5 -> extras.success
+            rpeVal <= 8.5 -> extras.accent
+            else -> extras.fat
+        }
         Box(
             modifier = Modifier
-                .width(58.dp)
+                .width(44.dp)
+                .heightIn(min = 44.dp)
+                .clip(KinetiqSquircleSmall)
+                .background(if (rpeVal != null) rpeTint.copy(alpha = 0.16f) else extras.cardSurface)
+                .border(
+                    0.5.dp,
+                    if (rpeVal != null) rpeTint.copy(alpha = 0.55f) else extras.subtleBorder,
+                    KinetiqSquircleSmall
+                )
+                .clickable(onClick = onOpenRpePicker)
+                .testTag("set_rpe_${set.id}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = rpeVal?.let { ProGymAnalytics.formatRpe(it) } ?: "—",
+                style = NumericSmallStyle,
+                color = rpeTint,
+                fontWeight = if (rpeVal != null) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .width(52.dp)
                 .heightIn(min = 48.dp)
                 .scale(checkScale)
                 .clip(KinetiqSquircleSmall)

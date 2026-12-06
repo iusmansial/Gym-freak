@@ -58,7 +58,7 @@ class DatabaseMigrationAndPersistenceTest {
     }
 
     @Test
-    fun `migration 1 to 4 preserves existing data adds onboarding and setType columns and creates v3 indices`() {
+    fun `migration 1 to 5 preserves existing data adds onboarding setType rpe superset columns and creates v3 indices`() {
         val dbName = "kinetiq_migration_test.db"
         context.deleteDatabase(dbName)
 
@@ -370,19 +370,20 @@ class DatabaseMigrationAndPersistenceTest {
         v1Db.close()
         helper.close()
 
-        // Open the v1 DB through Room v4 with MIGRATION_1_2 + MIGRATION_2_3 + MIGRATION_3_4
+        // Open the v1 DB through Room v5 with MIGRATION_1_2 .. MIGRATION_4_5
         val migratedRoomDb = Room.databaseBuilder(context, KinetiqDatabase::class.java, dbName)
             .addMigrations(
                 KinetiqDatabase.MIGRATION_1_2,
                 KinetiqDatabase.MIGRATION_2_3,
-                KinetiqDatabase.MIGRATION_3_4
+                KinetiqDatabase.MIGRATION_3_4,
+                KinetiqDatabase.MIGRATION_4_5
             )
             .allowMainThreadQueries()
             .build()
 
         runBlocking {
             val rawDb = migratedRoomDb.openHelper.writableDatabase
-            assertEquals(4, rawDb.version)
+            assertEquals(5, rawDb.version)
 
             val exerciseIndices = mutableSetOf<String>()
             rawDb.query("PRAGMA index_list('exercises')").use { c ->
@@ -415,6 +416,11 @@ class DatabaseMigrationAndPersistenceTest {
             assertEquals(1, migratedSets.size)
             assertEquals(SetType.WORKING.name, migratedSets.first().setType)
             assertEquals(100.0, migratedSets.first().weightKg!!, 0.001)
+            assertNull(migratedSets.first().rpe)
+
+            val migratedSessionEx = migratedRoomDb.workoutSessionDao().getSessionExercisesOnce(100L)
+            assertEquals(1, migratedSessionEx.size)
+            assertNull(migratedSessionEx.first().supersetGroupId)
 
             val ex = migratedRoomDb.exerciseDao().getById(10L)
             assertNotNull(ex)
@@ -586,11 +592,11 @@ class DatabaseMigrationAndPersistenceTest {
         assertEquals(2650, savedProfile.dailyCalorieTarget)
         assertEquals(190, savedProfile.proteinTargetG)
 
-        // Export v3 JSON and re-import into DB
+        // Export v4 JSON and re-import into DB
         val backupManager = BackupManager(context, db)
         val exportedJson = backupManager.exportToJson()
         val parsedExport = JSONObject(exportedJson)
-        assertEquals(3, parsedExport.getInt("schemaVersion"))
+        assertEquals(4, parsedExport.getInt("schemaVersion"))
 
         db.nutritionDao().clearMealLogs()
         assertTrue(db.nutritionDao().getAllMealLogsOnce().isEmpty())
@@ -750,7 +756,7 @@ class DatabaseMigrationAndPersistenceTest {
         )
         val backupManager = BackupManager(context, db)
         val json = backupManager.exportToJson()
-        assertEquals(3, JSONObject(json).getInt("schemaVersion"))
+        assertEquals(4, JSONObject(json).getInt("schemaVersion"))
 
         db.workoutSessionDao().clearAllSessions()
         backupManager.importFromJson(json)
@@ -774,5 +780,90 @@ class DatabaseMigrationAndPersistenceTest {
         assertEquals(listOf(SetType.WARMUP.name, SetType.WORKING.name, SetType.DROP.name), repeatedSets.map { it.setType })
         assertTrue(repeatedSets.all { !it.isCompleted })
         assertEquals(listOf(40.0, 80.0, 60.0), repeatedSets.map { it.weightKg })
+    }
+
+    @Test
+    fun `pro gym supersets rpe warmup generator and backup v4 roundtrip persist cleanly`() = runBlocking {
+        repository.ensureSeeded()
+        val activePlan = db.workoutPlanDao().getPlansOnce().first { it.isActive }
+        val exercises = db.exerciseDao().getAllOnce()
+        val bench = exercises.first { it.name == "Barbell Bench Press" }
+        val row = exercises.first { it.muscleEnum() == MuscleGroup.BACK && !it.isBodyweight }
+        val curl = exercises.first { it.muscleEnum() == MuscleGroup.BICEPS && !it.isBodyweight }
+
+        // Save routine with linked superset (Bench + Row) and solo Curl
+        val routineId = repository.saveRoutine(
+            routineId = null,
+            planId = activePlan.id,
+            name = "Antagonist Upper",
+            focusTag = "Chest • Back",
+            notes = "Superset A",
+            exercises = listOf(
+                RoutineExerciseInput(bench.id, targetSets = 3, targetReps = 8, targetWeightKg = 100.0, restSeconds = 90, supersetGroupId = "X"),
+                RoutineExerciseInput(row.id, targetSets = 3, targetReps = 10, targetWeightKg = 80.0, restSeconds = 90, supersetGroupId = "X"),
+                RoutineExerciseInput(curl.id, targetSets = 3, targetReps = 12, targetWeightKg = 30.0, restSeconds = 60, supersetGroupId = "SOLO")
+            )
+        )
+
+        val savedRoutineExercises = db.workoutPlanDao().getRoutineExercisesOnce(routineId).sortedBy { it.orderIndex }
+        assertEquals(listOf("A", "A", null), savedRoutineExercises.map { it.supersetGroupId })
+
+        // Start session from routine and verify superset tags carry over
+        val sessionId = repository.startWorkoutFromRoutine(routineId)!!
+        val sessionExercises = db.workoutSessionDao().getSessionExercisesOnce(sessionId).sortedBy { it.orderIndex }
+        assertEquals(listOf("A", "A", null), sessionExercises.map { it.supersetGroupId })
+
+        // Generate warm-up sets for Bench (100 kg working load -> 3 warmup sets prepended)
+        val benchSe = sessionExercises[0]
+        val addedWarmups = repository.generateWarmupSetsForExercise(benchSe.id, com.example.data.model.UnitSystem.METRIC)
+        assertEquals(3, addedWarmups)
+        val benchSets = db.workoutSessionDao().getSetsForExerciseOnce(benchSe.id).sortedBy { it.setNumber }
+        assertEquals(6, benchSets.size)
+        assertEquals(
+            listOf(SetType.WARMUP.name, SetType.WARMUP.name, SetType.WARMUP.name, SetType.WORKING.name, SetType.WORKING.name, SetType.WORKING.name),
+            benchSets.map { it.setType }
+        )
+        // Running generator a second time replaces warmups cleanly without duplicating sets
+        assertEquals(3, repository.generateWarmupSetsForExercise(benchSe.id, com.example.data.model.UnitSystem.METRIC))
+        val refreshedBenchSets = db.workoutSessionDao().getSetsForExerciseOnce(benchSe.id).sortedBy { it.setNumber }
+        assertEquals(6, refreshedBenchSets.size)
+
+        // Log RPE on a working set and finish session
+        repository.updateWorkoutSet(refreshedBenchSets[3].copy(isCompleted = true, rpe = 8.5, completedAtMillis = 5000L))
+        val active = db.workoutSessionDao().getActiveSessionOnce()!!
+        val completed = repository.finishSession(active, elapsedSeconds = 900L, notes = "RPE logged")
+
+        // Export v4 backup and restore -> verify rpe and supersetGroupId survive roundtrip
+        val backupManager = BackupManager(context, db)
+        val v4Json = backupManager.exportToJson()
+        assertEquals(4, JSONObject(v4Json).getInt("schemaVersion"))
+
+        db.workoutSessionDao().clearAllSessions()
+        backupManager.importFromJson(v4Json)
+
+        val restoredRoutineEx = db.workoutPlanDao().getRoutineExercisesOnce(routineId).sortedBy { it.orderIndex }
+        assertEquals(listOf("A", "A", null), restoredRoutineEx.map { it.supersetGroupId })
+
+        val restoredSessionEx = db.workoutSessionDao().getSessionExercisesOnce(completed.id).sortedBy { it.orderIndex }
+        assertEquals(listOf("A", "A", null), restoredSessionEx.map { it.supersetGroupId })
+        val restoredBenchSets = db.workoutSessionDao().getSetsForExerciseOnce(restoredSessionEx[0].id).sortedBy { it.setNumber }
+        assertEquals(8.5, restoredBenchSets[3].rpe!!, 0.001)
+
+        // Repeat session preserves supersetGroupId while resetting RPE & completion
+        val repeatedSessionId = repository.repeatSession(completed.id)!!
+        val repeatedEx = db.workoutSessionDao().getSessionExercisesOnce(repeatedSessionId).sortedBy { it.orderIndex }
+        assertEquals(listOf("A", "A", null), repeatedEx.map { it.supersetGroupId })
+        val repeatedSets = db.workoutSessionDao().getSetsForExerciseOnce(repeatedEx[0].id)
+        assertTrue(repeatedSets.all { !it.isCompleted && it.rpe == null })
+
+        // Live toggleSupersetWithNext unlinks A from Bench+Row
+        repository.toggleSessionSupersetWithNext(repeatedSessionId, repeatedEx[0].id)
+        val afterUnlink = db.workoutSessionDao().getSessionExercisesOnce(repeatedSessionId).sortedBy { it.orderIndex }
+        assertEquals(listOf(null, null, null), afterUnlink.map { it.supersetGroupId })
+
+        // Re-link Row + Curl live
+        repository.toggleSessionSupersetWithNext(repeatedSessionId, afterUnlink[1].id)
+        val afterRelink = db.workoutSessionDao().getSessionExercisesOnce(repeatedSessionId).sortedBy { it.orderIndex }
+        assertEquals(listOf(null, "A", "A"), afterRelink.map { it.supersetGroupId })
     }
 }

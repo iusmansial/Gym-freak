@@ -80,6 +80,7 @@ import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqHeroCard
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.LocalBottomBarClearance
 import com.example.ui.components.MacroProgressBar
 import com.example.ui.components.RoundedBarChart
 import com.example.ui.components.SectionHeader
@@ -123,6 +124,7 @@ fun NutritionScreen(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val bottomClearance = LocalBottomBarClearance.current
     val unitSystem = profile.unitEnum()
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedDietDay by remember { mutableIntStateOf(FitnessRepository.todayDayOfWeekMon1()) }
@@ -221,7 +223,7 @@ fun NutritionScreen(
 
         when (selectedTab) {
             0 -> LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Date Navigator
@@ -712,7 +714,7 @@ fun NutritionScreen(
                 val plannedF = remember(plannedMealsForDay) { plannedMealsForDay.sumOf { it.fatG }.toInt() }
 
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "diet_day_header", contentType = "diet_day_header") {
@@ -837,7 +839,7 @@ fun NutritionScreen(
 
             // Tab 2: Saved Meals & Custom Recipes
             2 -> LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "recipes_actions", contentType = "recipes_actions") {

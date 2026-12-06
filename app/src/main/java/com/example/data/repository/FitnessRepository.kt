@@ -38,7 +38,8 @@ data class RoutineExerciseInput(
     val targetReps: Int,
     val targetWeightKg: Double?,
     val restSeconds: Int,
-    val notes: String = ""
+    val notes: String = "",
+    val supersetGroupId: String? = null
 )
 
 data class MacroEstimate(
@@ -351,6 +352,9 @@ class FitnessRepository(private val db: KinetiqDatabase) {
             routineId
         }
 
+        val normalizedGroups = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(
+            exercises.map { it.supersetGroupId }
+        )
         val items = exercises.mapIndexed { index, input ->
             RoutineExerciseEntity(
                 routineId = finalRoutineId,
@@ -360,7 +364,8 @@ class FitnessRepository(private val db: KinetiqDatabase) {
                 targetReps = input.targetReps.coerceIn(1, 500),
                 targetWeightKg = input.targetWeightKg,
                 restSeconds = input.restSeconds.coerceIn(0, 600),
-                notes = input.notes.trim()
+                notes = input.notes.trim(),
+                supersetGroupId = normalizedGroups[index]
             )
         }
         planDao.insertRoutineExercises(items)
@@ -448,7 +453,8 @@ class FitnessRepository(private val db: KinetiqDatabase) {
                     isBodyweight = ex.isBodyweight,
                     orderIndex = idx,
                     restSeconds = re.restSeconds,
-                    notes = re.notes
+                    notes = re.notes,
+                    supersetGroupId = re.supersetGroupId
                 )
             )
             val sets = (1..re.targetSets.coerceAtLeast(1)).map { setNum ->
@@ -584,7 +590,101 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     }
 
     suspend fun removeSessionExercise(sessionExerciseId: Long) {
+        val all = sessionDao.getAllSessionExercisesOnce()
+        val target = all.firstOrNull { it.id == sessionExerciseId }
         sessionDao.deleteSessionExercise(sessionExerciseId)
+        if (target != null) {
+            normalizeSessionSupersets(target.sessionId)
+        }
+    }
+
+    suspend fun toggleSessionSupersetWithNext(sessionId: Long, sessionExerciseId: Long): Boolean {
+        val ordered = sessionDao.getSessionExercisesOnce(sessionId).sortedBy { it.orderIndex }
+        val idx = ordered.indexOfFirst { it.id == sessionExerciseId }
+        if (idx < 0 || idx >= ordered.lastIndex) return false
+
+        val current = ordered[idx]
+        val next = ordered[idx + 1]
+        val groups = ordered.map { it.supersetGroupId }.toMutableList()
+        val linked: Boolean
+        if (current.supersetGroupId != null && current.supersetGroupId == next.supersetGroupId) {
+            // Unlink the pair by giving the second half a new distinct group if more follow, or null
+            val oldGroup = current.supersetGroupId
+            val tailGroup = "SPLIT_${System.currentTimeMillis()}"
+            for (k in (idx + 1) until groups.size) {
+                if (groups[k] == oldGroup) groups[k] = tailGroup else break
+            }
+            linked = false
+        } else {
+            val sharedTag = current.supersetGroupId ?: next.supersetGroupId ?: "TMP_${System.currentTimeMillis()}"
+            groups[idx] = sharedTag
+            groups[idx + 1] = sharedTag
+            linked = true
+        }
+        val normalized = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(groups)
+        ordered.forEachIndexed { i, se ->
+            if (se.supersetGroupId != normalized[i]) {
+                sessionDao.updateSessionExercise(se.copy(supersetGroupId = normalized[i]))
+            }
+        }
+        return linked
+    }
+
+    suspend fun unlinkSessionExerciseFromSuperset(sessionId: Long, sessionExerciseId: Long) {
+        val ordered = sessionDao.getSessionExercisesOnce(sessionId).sortedBy { it.orderIndex }
+        val groups = ordered.map { if (it.id == sessionExerciseId) null else it.supersetGroupId }
+        val normalized = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(groups)
+        ordered.forEachIndexed { i, se ->
+            if (se.supersetGroupId != normalized[i]) {
+                sessionDao.updateSessionExercise(se.copy(supersetGroupId = normalized[i]))
+            }
+        }
+    }
+
+    private suspend fun normalizeSessionSupersets(sessionId: Long) {
+        val ordered = sessionDao.getSessionExercisesOnce(sessionId).sortedBy { it.orderIndex }
+        val normalized = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(ordered.map { it.supersetGroupId })
+        ordered.forEachIndexed { i, se ->
+            if (se.supersetGroupId != normalized[i]) {
+                sessionDao.updateSessionExercise(se.copy(supersetGroupId = normalized[i]))
+            }
+        }
+    }
+
+    suspend fun generateWarmupSetsForExercise(
+        sessionExerciseId: Long,
+        unitSystem: com.example.data.model.UnitSystem
+    ): Int {
+        val existing = sessionDao.getSetsForExerciseOnce(sessionExerciseId).sortedBy { it.setNumber }
+        val firstWorking = existing.firstOrNull { it.setTypeEnum() != SetType.WARMUP && (it.weightKg ?: 0.0) > 0.0 }
+            ?: return 0
+        val workingKg = firstWorking.weightKg ?: return 0
+        val specs = com.example.data.model.ProGymAnalytics.generateWarmupRamp(workingKg, unitSystem)
+        if (specs.isEmpty()) return 0
+
+        val nonWarmups = existing.filter { it.setTypeEnum() != SetType.WARMUP }
+        existing.filter { it.setTypeEnum() == SetType.WARMUP }.forEach { oldWarmup ->
+            sessionDao.deleteSetById(oldWarmup.id)
+        }
+        val warmups = specs.mapIndexed { idx, spec ->
+            WorkoutSetEntity(
+                sessionExerciseId = sessionExerciseId,
+                setNumber = idx + 1,
+                targetReps = spec.reps,
+                actualReps = spec.reps,
+                weightKg = spec.weightKg,
+                isCompleted = false,
+                setType = SetType.WARMUP.name
+            )
+        }
+        sessionDao.insertSets(warmups)
+        nonWarmups.forEachIndexed { idx, s ->
+            val desiredNum = warmups.size + idx + 1
+            if (s.setNumber != desiredNum) {
+                sessionDao.updateSet(s.copy(setNumber = desiredNum))
+            }
+        }
+        return warmups.size
     }
 
     suspend fun setSessionPaused(session: WorkoutSessionEntity, paused: Boolean, elapsedSeconds: Long) {
@@ -711,7 +811,8 @@ class FitnessRepository(private val db: KinetiqDatabase) {
                     isBodyweight = se.isBodyweight,
                     orderIndex = idx,
                     restSeconds = se.restSeconds,
-                    notes = se.notes
+                    notes = se.notes,
+                    supersetGroupId = se.supersetGroupId
                 )
             )
             val sourceSets = sessionDao.getSetsForExerciseOnce(se.id)

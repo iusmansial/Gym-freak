@@ -8,9 +8,11 @@ import com.example.data.local.KinetiqDatabase
 import com.example.data.local.MealLogEntity
 import com.example.data.local.NutritionDao
 import com.example.data.local.SeedData
+import com.example.data.local.SessionExerciseEntity
 import com.example.data.local.UserProfileDao
 import com.example.data.local.WorkoutPlanDao
 import com.example.data.local.WorkoutSessionDao
+import com.example.data.local.WorkoutSessionEntity
 import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.ActivityLevel
 import com.example.data.model.Equipment
@@ -18,6 +20,9 @@ import com.example.data.model.EquipmentAccess
 import com.example.data.model.ExperienceLevel
 import com.example.data.model.FitnessGoal
 import com.example.data.model.MuscleGroup
+import com.example.data.model.ProGymAnalytics
+import com.example.data.model.RecoveryBand
+import com.example.data.model.SessionStatus
 import com.example.data.model.SetType
 import com.example.data.model.ThemeMode
 import com.example.data.model.UnitConverter
@@ -28,6 +33,8 @@ import com.example.ui.viewmodel.FitnessViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
@@ -455,5 +462,161 @@ class FitnessCoreUnitTest {
         assertEquals(EquipmentAccess.DUMBBELLS_HOME, EquipmentAccess.fromStored("DUMBBELLS_HOME"))
         assertEquals(EquipmentAccess.FULL_GYM, EquipmentAccess.fromStored("bad_val"))
         assertEquals(EquipmentAccess.FULL_GYM, EquipmentAccess.fromStored(null))
+    }
+
+    // --- Pro Gym Tools: RPE/RIR, Progressive Overload, Warm-Ups, Supersets & Muscle Recovery ---
+
+    @Test
+    fun `rpe formatting and rir conversions are accurate`() {
+        assertEquals("8", ProGymAnalytics.formatRpe(8.0))
+        assertEquals("8.5", ProGymAnalytics.formatRpe(8.5))
+        assertEquals("10", ProGymAnalytics.formatRpe(12.0))
+        assertEquals("6", ProGymAnalytics.formatRpe(4.0))
+
+        assertEquals(2.0, ProGymAnalytics.rirFromRpe(8.0), 0.001)
+        assertEquals(1.5, ProGymAnalytics.rirFromRpe(8.5), 0.001)
+        assertEquals("2 RIR", ProGymAnalytics.formatRirShort(8.0))
+        assertEquals("1.5 RIR", ProGymAnalytics.formatRirShort(8.5))
+        assertEquals("0 RIR", ProGymAnalytics.formatRirShort(10.0))
+        assertTrue(ProGymAnalytics.rpeEffortCue(8.0).contains("2 reps left"))
+    }
+
+    @Test
+    fun `computeOverloadHint suggests weight bump at low rpe plus one rep at moderate rpe and hold at max rpe`() {
+        val easySets = listOf(
+            WorkoutSetEntity(sessionExerciseId = 1, setNumber = 1, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 7.5),
+            WorkoutSetEntity(sessionExerciseId = 1, setNumber = 2, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 8.0)
+        )
+        val bumpHint = ProGymAnalytics.computeOverloadHint(easySets, isBodyweight = false, unitSystem = UnitSystem.METRIC)
+        assertNotNull(bumpHint)
+        assertEquals(82.5, bumpHint!!.suggestedWeightKg!!, 0.01)
+        assertEquals(8, bumpHint.suggestedReps)
+
+        val moderateSets = listOf(
+            WorkoutSetEntity(sessionExerciseId = 1, setNumber = 1, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 9.0)
+        )
+        val repHint = ProGymAnalytics.computeOverloadHint(moderateSets, isBodyweight = false, unitSystem = UnitSystem.METRIC)
+        assertNotNull(repHint)
+        assertEquals(80.0, repHint!!.suggestedWeightKg!!, 0.01)
+        assertEquals(9, repHint.suggestedReps)
+
+        val maxSets = listOf(
+            WorkoutSetEntity(sessionExerciseId = 1, setNumber = 1, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 9.5)
+        )
+        val holdHint = ProGymAnalytics.computeOverloadHint(maxSets, isBodyweight = false, unitSystem = UnitSystem.METRIC)
+        assertNotNull(holdHint)
+        assertEquals(80.0, holdHint!!.suggestedWeightKg!!, 0.01)
+        assertEquals(8, holdHint.suggestedReps)
+        assertTrue(holdHint.chipLabel.startsWith("Hold"))
+
+        val bwSets = listOf(
+            WorkoutSetEntity(sessionExerciseId = 2, setNumber = 1, targetReps = 10, actualReps = 10, weightKg = null, isCompleted = true, rpe = 8.0)
+        )
+        val bwHint = ProGymAnalytics.computeOverloadHint(bwSets, isBodyweight = true, unitSystem = UnitSystem.METRIC)
+        assertNotNull(bwHint)
+        assertNull(bwHint!!.suggestedWeightKg)
+        assertEquals(11, bwHint.suggestedReps)
+    }
+
+    @Test
+    fun `generateWarmupRamp rounds cleanly for metric and imperial loads`() {
+        val heavyKg = ProGymAnalytics.generateWarmupRamp(100.0, UnitSystem.METRIC)
+        assertEquals(3, heavyKg.size)
+        assertEquals(listOf(50.0, 70.0, 85.0), heavyKg.map { it.weightKg })
+        assertEquals(listOf(8, 5, 3), heavyKg.map { it.reps })
+
+        val midKg = ProGymAnalytics.generateWarmupRamp(40.0, UnitSystem.METRIC)
+        assertEquals(2, midKg.size)
+        assertTrue(midKg.all { it.weightKg < 40.0 })
+
+        val imperial225LbKg = UnitConverter.toKg(225.0, UnitSystem.IMPERIAL)
+        val heavyLb = ProGymAnalytics.generateWarmupRamp(imperial225LbKg, UnitSystem.IMPERIAL)
+        assertEquals(3, heavyLb.size)
+        val displayLbs = heavyLb.map { UnitConverter.displayWeightValue(it.weightKg, UnitSystem.IMPERIAL) }
+        assertTrue(displayLbs.all { it % 5.0 < 0.05 || (5.0 - (it % 5.0)) < 0.05 })
+        assertTrue(ProGymAnalytics.generateWarmupRamp(0.0, UnitSystem.METRIC).isEmpty())
+    }
+
+    @Test
+    fun `superset normalization strips orphans assigns sequential letters and finds next round exercise`() {
+        val normalized = ProGymAnalytics.normalizeSupersetGroups(listOf("X", "X", "SOLO", null, "Z", "Z", "Z"))
+        assertEquals(listOf("A", "A", null, null, "B", "B", "B"), normalized)
+
+        val se1 = SessionExerciseEntity(id = 1, sessionId = 10, exerciseId = 1, exerciseName = "Bench", muscleGroup = MuscleGroup.CHEST.name, isBodyweight = false, orderIndex = 0, restSeconds = 90, supersetGroupId = "A")
+        val se2 = SessionExerciseEntity(id = 2, sessionId = 10, exerciseId = 2, exerciseName = "Row", muscleGroup = MuscleGroup.BACK.name, isBodyweight = false, orderIndex = 1, restSeconds = 90, supersetGroupId = "A")
+        val se3 = SessionExerciseEntity(id = 3, sessionId = 10, exerciseId = 3, exerciseName = "Curl", muscleGroup = MuscleGroup.BICEPS.name, isBodyweight = false, orderIndex = 2, restSeconds = 60, supersetGroupId = null)
+
+        val setsMap = mapOf(
+            1L to listOf(WorkoutSetEntity(id = 11, sessionExerciseId = 1, setNumber = 1, targetReps = 10, actualReps = 10, isCompleted = false)),
+            2L to listOf(WorkoutSetEntity(id = 21, sessionExerciseId = 2, setNumber = 1, targetReps = 10, actualReps = 10, isCompleted = false)),
+            3L to listOf(WorkoutSetEntity(id = 31, sessionExerciseId = 3, setNumber = 1, targetReps = 12, actualReps = 12, isCompleted = false))
+        )
+
+        // Completing se1 set 1 should advance directly to se2 without full rest
+        val nextAfterSe1 = ProGymAnalytics.nextSupersetExerciseInRound(listOf(se1, se2, se3), 1L, setsMap)
+        assertEquals(2L, nextAfterSe1?.id)
+
+        // Completing se2 (last in superset A) should return null so full rest starts
+        val nextAfterSe2 = ProGymAnalytics.nextSupersetExerciseInRound(listOf(se1, se2, se3), 2L, setsMap)
+        assertNull(nextAfterSe2)
+    }
+
+    @Test
+    fun `computeMuscleRecoveryMap computes fatigue recovering and fresh bands excluding warmups`() {
+        val now = 1_764_200_000_000L
+        val sixHoursAgo = now - 6L * 3_600_000L
+        val fortyHoursAgo = now - 40L * 3_600_000L
+        val fiveDaysAgo = now - 120L * 3_600_000L
+
+        val sessions = listOf(
+            WorkoutSessionEntity(id = 1, routineName = "Push", dateIso = "2026-11-26", startTimeMillis = sixHoursAgo, endTimeMillis = sixHoursAgo, status = SessionStatus.COMPLETED.name),
+            WorkoutSessionEntity(id = 2, routineName = "Pull", dateIso = "2026-11-24", startTimeMillis = fortyHoursAgo, endTimeMillis = fortyHoursAgo, status = SessionStatus.COMPLETED.name),
+            WorkoutSessionEntity(id = 3, routineName = "Legs", dateIso = "2026-11-21", startTimeMillis = fiveDaysAgo, endTimeMillis = fiveDaysAgo, status = SessionStatus.COMPLETED.name)
+        )
+        val sesEx = listOf(
+            SessionExerciseEntity(id = 10, sessionId = 1, exerciseId = 1, exerciseName = "Bench", muscleGroup = MuscleGroup.CHEST.name, isBodyweight = false, orderIndex = 0, restSeconds = 90),
+            SessionExerciseEntity(id = 20, sessionId = 2, exerciseId = 2, exerciseName = "Row", muscleGroup = MuscleGroup.BACK.name, isBodyweight = false, orderIndex = 0, restSeconds = 90),
+            SessionExerciseEntity(id = 30, sessionId = 3, exerciseId = 3, exerciseName = "Squat", muscleGroup = MuscleGroup.QUADRICEPS.name, isBodyweight = false, orderIndex = 0, restSeconds = 120)
+        )
+        val sets = listOf(
+            // Chest: 1 warmup (excluded) + 4 heavy working sets @ RPE 9.5 -> Fatigued
+            WorkoutSetEntity(id = 1, sessionExerciseId = 10, setNumber = 1, targetReps = 8, actualReps = 8, weightKg = 40.0, isCompleted = true, setType = SetType.WARMUP.name),
+            WorkoutSetEntity(id = 2, sessionExerciseId = 10, setNumber = 2, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 9.5),
+            WorkoutSetEntity(id = 3, sessionExerciseId = 10, setNumber = 3, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 9.5),
+            WorkoutSetEntity(id = 4, sessionExerciseId = 10, setNumber = 4, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 9.5),
+            WorkoutSetEntity(id = 5, sessionExerciseId = 10, setNumber = 5, targetReps = 8, actualReps = 8, weightKg = 80.0, isCompleted = true, rpe = 9.5),
+            // Back: 40h ago -> Recovering
+            WorkoutSetEntity(id = 6, sessionExerciseId = 20, setNumber = 1, targetReps = 10, actualReps = 10, weightKg = 70.0, isCompleted = true, rpe = 8.0),
+            WorkoutSetEntity(id = 7, sessionExerciseId = 20, setNumber = 2, targetReps = 10, actualReps = 10, weightKg = 70.0, isCompleted = true, rpe = 8.0),
+            // Quads: 120h ago -> Fresh (100%)
+            WorkoutSetEntity(id = 8, sessionExerciseId = 30, setNumber = 1, targetReps = 5, actualReps = 5, weightKg = 100.0, isCompleted = true, rpe = 8.0)
+        )
+
+        val map = ProGymAnalytics.computeMuscleRecoveryMap(
+            completedSessions = sessions,
+            sessionExercises = sesEx,
+            allSets = sets,
+            nowMillis = now,
+            weekStartIso = "2026-11-20"
+        )
+
+        val chest = map[MuscleGroup.CHEST]!!
+        assertEquals(4, chest.weeklyWorkingSets)
+        assertEquals(RecoveryBand.FATIGUED, chest.band)
+        assertEquals(9.5, chest.averageRpe!!, 0.01)
+
+        val back = map[MuscleGroup.BACK]!!
+        assertEquals(2, back.weeklyWorkingSets)
+        assertEquals(RecoveryBand.RECOVERING, back.band)
+
+        val quads = map[MuscleGroup.QUADRICEPS]!!
+        assertEquals(1, quads.weeklyWorkingSets)
+        assertEquals(100, quads.recoveryPercent)
+        assertEquals(RecoveryBand.FRESH, quads.band)
+
+        val calves = map[MuscleGroup.CALVES]!!
+        assertEquals(0, calves.weeklyWorkingSets)
+        assertEquals(100, calves.recoveryPercent)
+        assertNull(calves.lastTrainedIso)
     }
 }

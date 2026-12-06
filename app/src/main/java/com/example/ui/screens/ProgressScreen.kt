@@ -72,16 +72,19 @@ import com.example.data.local.BodyProgressEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.local.WorkoutSessionEntity
 import com.example.data.model.MuscleGroup
+import com.example.data.model.MuscleRecoveryStatus
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
 import com.example.ui.components.ChartPoint
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InteractiveMuscleMapCard
 import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqHeroCard
 import com.example.ui.components.KinetiqSquircleLarge
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.LocalBottomBarClearance
 import com.example.ui.components.MuscleCategoryThumbnail
 import com.example.ui.components.RoundedBarChart
 import com.example.ui.components.SectionHeader
@@ -107,10 +110,12 @@ fun ProgressScreen(
     personalRecords: List<ExerciseRecord>,
     onAddBodyProgress: (BodyProgressEntity, Uri?) -> Unit,
     onDeleteBodyProgress: (Long) -> Unit,
-    muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap()
+    muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap(),
+    muscleRecoveryMap: Map<MuscleGroup, MuscleRecoveryStatus> = emptyMap()
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val bottomClearance = LocalBottomBarClearance.current
     val unitSystem = profile.unitEnum()
     var selectedTab by remember { mutableIntStateOf(0) }
     var timeframeIdx by remember { mutableIntStateOf(0) } // 0 = Weekly, 1 = Monthly
@@ -220,7 +225,7 @@ fun ProgressScreen(
         when (selectedTab) {
             // TAB 0: OVERVIEW
             0 -> LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "overview_kpis", contentType = "overview_kpis") {
@@ -353,6 +358,15 @@ fun ProgressScreen(
                     }
                 }
 
+                // Interactive Front/Back Anatomical Muscle Map (Volume & Recovery)
+                item(key = "interactive_muscle_map", contentType = "interactive_muscle_map") {
+                    InteractiveMuscleMapCard(
+                        muscleRecoveryMap = muscleRecoveryMap,
+                        personalRecords = personalRecords,
+                        unitSystem = unitSystem
+                    )
+                }
+
                 // Weekly Muscle Balance Card
                 item(key = "muscle_balance_card", contentType = "muscle_balance_card") {
                     WeeklyMuscleBalanceCard(muscleVolumeThisWeek = muscleVolumeThisWeek)
@@ -367,7 +381,7 @@ fun ProgressScreen(
                 }
 
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item(key = "measurements_card", contentType = "measurements_card") {
@@ -557,7 +571,7 @@ fun ProgressScreen(
                     )
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (selectedRecord != null) {

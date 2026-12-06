@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -23,6 +28,8 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -56,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.RoutineExerciseEntity
 import com.example.data.local.WorkoutRoutineEntity
+import com.example.data.model.ProGymAnalytics
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.RoutineExerciseInput
@@ -63,6 +72,7 @@ import com.example.ui.components.ExercisePickerSheet
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
 import com.example.ui.components.MuscleCategoryThumbnail
+import com.example.ui.components.pressScaleClickable
 import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.theme.NumericSmallStyle
 
@@ -72,7 +82,8 @@ private data class DraftRoutineExercise(
     val sets: Int,
     val reps: Int,
     val weightKg: Double?,
-    val restSeconds: Int
+    val restSeconds: Int,
+    val supersetGroupId: String? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,11 +119,41 @@ fun RoutineEditorSheet(
                         sets = re.targetSets,
                         reps = re.targetReps,
                         weightKg = re.targetWeightKg,
-                        restSeconds = re.restSeconds
+                        restSeconds = re.restSeconds,
+                        supersetGroupId = re.supersetGroupId
                     )
                 )
             }
         }
+    }
+
+    fun normalizeDraftSupersets() {
+        val normalized = ProGymAnalytics.normalizeSupersetGroups(draftItems.map { it.supersetGroupId })
+        for (i in draftItems.indices) {
+            if (draftItems[i].supersetGroupId != normalized[i]) {
+                draftItems[i] = draftItems[i].copy(supersetGroupId = normalized[i])
+            }
+        }
+    }
+
+    fun toggleLinkWithNext(index: Int) {
+        if (index < 0 || index >= draftItems.lastIndex) return
+        val cur = draftItems[index]
+        val next = draftItems[index + 1]
+        if (cur.supersetGroupId != null && cur.supersetGroupId == next.supersetGroupId) {
+            val oldGroup = cur.supersetGroupId
+            val splitTag = "SPLIT_${System.nanoTime()}"
+            for (k in (index + 1) until draftItems.size) {
+                if (draftItems[k].supersetGroupId == oldGroup) {
+                    draftItems[k] = draftItems[k].copy(supersetGroupId = splitTag)
+                } else break
+            }
+        } else {
+            val sharedTag = cur.supersetGroupId ?: next.supersetGroupId ?: "TMP_${System.nanoTime()}"
+            draftItems[index] = cur.copy(supersetGroupId = sharedTag)
+            draftItems[index + 1] = next.copy(supersetGroupId = sharedTag)
+        }
+        normalizeDraftSupersets()
     }
 
     var showPicker by remember { mutableStateOf(false) }
@@ -223,124 +264,219 @@ fun RoutineEditorSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(draftItems, key = { _, item -> item.uid }) { index, item ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = KinetiqSquircleMedium,
-                            color = extras.cardSurfaceElevated,
-                            border = BorderStroke(0.5.dp, extras.subtleBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                        val ssColor = when (item.supersetGroupId) {
+                            "A" -> extras.accent
+                            "B" -> extras.hydration
+                            "C" -> extras.protein
+                            "D" -> extras.success
+                            null -> extras.subtleBorder
+                            else -> extras.accent
+                        }
+                        val isLinkedWithNext = index < draftItems.lastIndex &&
+                            item.supersetGroupId != null &&
+                            item.supersetGroupId == draftItems[index + 1].supersetGroupId
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = KinetiqSquircleMedium,
+                                color = extras.cardSurfaceElevated,
+                                border = BorderStroke(
+                                    if (item.supersetGroupId != null) 1.dp else 0.5.dp,
+                                    if (item.supersetGroupId != null) ssColor.copy(alpha = 0.5f) else extras.subtleBorder
+                                )
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        MuscleCategoryThumbnail(
-                                            muscleGroup = item.exercise.muscleEnum(),
-                                            size = 38.dp,
-                                            cornerRadius = 10.dp
+                                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                    if (item.supersetGroupId != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .fillMaxHeight()
+                                                .background(ssColor)
                                         )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(
-                                                text = item.exercise.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${item.exercise.muscleEnum().label} • ${item.exercise.equipmentEnum().label}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                if (index > 0) {
-                                                    val moved = draftItems.removeAt(index)
-                                                    draftItems.add(index - 1, moved)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                MuscleCategoryThumbnail(
+                                                    muscleGroup = item.exercise.muscleEnum(),
+                                                    size = 38.dp,
+                                                    cornerRadius = 10.dp
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        if (item.supersetGroupId != null) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                color = ssColor.copy(alpha = 0.18f),
+                                                                border = BorderStroke(0.5.dp, ssColor.copy(alpha = 0.5f))
+                                                            ) {
+                                                                Text(
+                                                                    text = "SS ${item.supersetGroupId}",
+                                                                    style = NumericSmallStyle,
+                                                                    color = ssColor,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = item.exercise.name,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "${item.exercise.muscleEnum().label} • ${item.exercise.equipmentEnum().label}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
                                                 }
-                                            },
-                                            enabled = index > 0,
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ArrowUpward, "Move up", modifier = Modifier.size(18.dp))
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                if (index < draftItems.lastIndex) {
-                                                    val moved = draftItems.removeAt(index)
-                                                    draftItems.add(index + 1, moved)
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = {
+                                                        if (index > 0) {
+                                                            val moved = draftItems.removeAt(index)
+                                                            draftItems.add(index - 1, moved)
+                                                            normalizeDraftSupersets()
+                                                        }
+                                                    },
+                                                    enabled = index > 0,
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowUpward, "Move up", modifier = Modifier.size(18.dp))
                                                 }
-                                            },
-                                            enabled = index < draftItems.lastIndex,
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ArrowDownward, "Move down", modifier = Modifier.size(18.dp))
+                                                IconButton(
+                                                    onClick = {
+                                                        if (index < draftItems.lastIndex) {
+                                                            val moved = draftItems.removeAt(index)
+                                                            draftItems.add(index + 1, moved)
+                                                            normalizeDraftSupersets()
+                                                        }
+                                                    },
+                                                    enabled = index < draftItems.lastIndex,
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowDownward, "Move down", modifier = Modifier.size(18.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        draftItems.removeAt(index)
+                                                        normalizeDraftSupersets()
+                                                    },
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.DeleteOutline,
+                                                        "Remove",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        IconButton(
-                                            onClick = { draftItems.removeAt(index) },
-                                            modifier = Modifier.size(40.dp)
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                "Remove",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(18.dp)
+                                            TinyIntField(
+                                                fieldKey = "${item.uid}_sets",
+                                                label = "Sets",
+                                                value = item.sets,
+                                                onChange = { v -> draftItems[index] = draftItems[index].copy(sets = v) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TinyIntField(
+                                                fieldKey = "${item.uid}_reps",
+                                                label = "Reps",
+                                                value = item.reps,
+                                                onChange = { v -> draftItems[index] = draftItems[index].copy(reps = v) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (!item.exercise.isBodyweight) {
+                                                val displayVal = item.weightKg?.let {
+                                                    UnitConverter.displayWeightValue(it, unitSystem).toInt()
+                                                } ?: 0
+                                                TinyIntField(
+                                                    fieldKey = "${item.uid}_wt_$unitSystem",
+                                                    label = unitSystem.weightUnit,
+                                                    value = displayVal,
+                                                    onChange = { v ->
+                                                        val kg = if (v <= 0) null else UnitConverter.toKg(v.toDouble(), unitSystem)
+                                                        draftItems[index] = draftItems[index].copy(weightKg = kg)
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            TinyIntField(
+                                                fieldKey = "${item.uid}_rest",
+                                                label = "Rest(s)",
+                                                value = item.restSeconds,
+                                                onChange = { v -> draftItems[index] = draftItems[index].copy(restSeconds = v) },
+                                                modifier = Modifier.weight(1f)
                                             )
                                         }
                                     }
                                 }
+                            }
 
+                            if (index < draftItems.lastIndex) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    TinyIntField(
-                                        fieldKey = "${item.uid}_sets",
-                                        label = "Sets",
-                                        value = item.sets,
-                                        onChange = { v -> draftItems[index] = draftItems[index].copy(sets = v) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TinyIntField(
-                                        fieldKey = "${item.uid}_reps",
-                                        label = "Reps",
-                                        value = item.reps,
-                                        onChange = { v -> draftItems[index] = draftItems[index].copy(reps = v) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (!item.exercise.isBodyweight) {
-                                        val displayVal = item.weightKg?.let {
-                                            UnitConverter.displayWeightValue(it, unitSystem).toInt()
-                                        } ?: 0
-                                        TinyIntField(
-                                            fieldKey = "${item.uid}_wt_$unitSystem",
-                                            label = unitSystem.weightUnit,
-                                            value = displayVal,
-                                            onChange = { v ->
-                                                val kg = if (v <= 0) null else UnitConverter.toKg(v.toDouble(), unitSystem)
-                                                draftItems[index] = draftItems[index].copy(weightKg = kg)
-                                            },
-                                            modifier = Modifier.weight(1f)
+                                    Surface(
+                                        modifier = Modifier
+                                            .heightIn(min = 36.dp)
+                                            .clip(KinetiqSquircleSmall)
+                                            .pressScaleClickable(scaleDown = 0.96f) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                toggleLinkWithNext(index)
+                                            }
+                                            .testTag("routine_superset_link_$index"),
+                                        shape = KinetiqSquircleSmall,
+                                        color = if (isLinkedWithNext) ssColor.copy(alpha = 0.14f) else extras.cardSurface,
+                                        border = BorderStroke(
+                                            0.5.dp,
+                                            if (isLinkedWithNext) ssColor.copy(alpha = 0.55f) else extras.subtleBorder
                                         )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isLinkedWithNext) Icons.Rounded.LinkOff else Icons.Rounded.Link,
+                                                contentDescription = if (isLinkedWithNext) "Unlink superset" else "Link superset",
+                                                tint = if (isLinkedWithNext) ssColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = if (isLinkedWithNext) "Superset ${item.supersetGroupId} • Unlink" else "Link Superset",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isLinkedWithNext) ssColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
-                                    TinyIntField(
-                                        fieldKey = "${item.uid}_rest",
-                                        label = "Rest(s)",
-                                        value = item.restSeconds,
-                                        onChange = { v -> draftItems[index] = draftItems[index].copy(restSeconds = v) },
-                                        modifier = Modifier.weight(1f)
-                                    )
                                 }
                             }
                         }
@@ -355,17 +491,19 @@ fun RoutineEditorSheet(
                         return@Button
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val normalizedGroups = ProGymAnalytics.normalizeSupersetGroups(draftItems.map { it.supersetGroupId })
                     onSave(
                         name,
                         focusTag,
                         notes,
-                        draftItems.map {
+                        draftItems.mapIndexed { idx, it ->
                             RoutineExerciseInput(
                                 exerciseId = it.exercise.id,
                                 targetSets = it.sets.coerceIn(1, 20),
                                 targetReps = it.reps.coerceIn(1, 200),
                                 targetWeightKg = if (it.exercise.isBodyweight) null else it.weightKg,
-                                restSeconds = it.restSeconds.coerceIn(0, 600)
+                                restSeconds = it.restSeconds.coerceIn(0, 600),
+                                supersetGroupId = normalizedGroups[idx]
                             )
                         }
                     )

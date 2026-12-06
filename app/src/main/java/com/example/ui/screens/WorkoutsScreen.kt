@@ -84,6 +84,8 @@ import com.example.data.local.WorkoutSessionEntity
 import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.Equipment
 import com.example.data.model.MuscleGroup
+import com.example.data.model.ProGymAnalytics
+import com.example.data.model.SetType
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
@@ -95,6 +97,7 @@ import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqSquircleLarge
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
+import com.example.ui.components.LocalBottomBarClearance
 import com.example.ui.components.MuscleCategoryThumbnail
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SegmentedPillBar
@@ -761,8 +764,9 @@ private fun WeeklyScheduleTab(
         routineExercises.groupingBy { it.routineId }.eachCount()
     }
 
+    val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Training Plan Switcher Strip
@@ -1046,8 +1050,9 @@ private fun RoutinesListTab(
         return
     }
 
+    val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(contentType = "routines_programs_banner") {
@@ -1104,9 +1109,17 @@ private fun RoutinesListTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        val supersetCount = remember(items) {
+                            items.mapNotNull { it.supersetGroupId }.distinct().size
+                        }
+                        val ssSuffix = when (supersetCount) {
+                            0 -> ""
+                            1 -> " • 1 Superset"
+                            else -> " • $supersetCount Supersets"
+                        }
                         Text(routine.name, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "${routine.focusTag} • ${items.size} exercises",
+                            text = "${routine.focusTag} • ${items.size} exercises$ssSuffix",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1309,8 +1322,9 @@ private fun ExerciseLibraryTab(
                 onAction = onAddCustom
             )
         } else {
+            val bottomClearance = LocalBottomBarClearance.current
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(
@@ -1430,8 +1444,9 @@ private fun WorkoutHistoryTab(
     val exBySession = remember(allSessionExercises) { allSessionExercises.groupBy { it.sessionId } }
     val setsBySe = remember(allWorkoutSets) { allWorkoutSets.groupBy { it.sessionExerciseId } }
 
+    val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(
@@ -1462,10 +1477,25 @@ private fun WorkoutHistoryTab(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val sessionRpeAvg = remember(sesEx, setsBySe) {
+                    val rpes = sesEx.flatMap { se ->
+                        setsBySe[se.id].orEmpty()
+                            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+                            .mapNotNull { it.rpe }
+                    }
+                    if (rpes.isNotEmpty()) rpes.average() else null
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(formatElapsed(session.durationSeconds), style = NumericSmallStyle)
                     Text("${session.totalSetsCompleted} sets", style = NumericSmallStyle)
                     Text(UnitConverter.formatWeight(session.totalVolumeKg, unitSystem), style = NumericSmallStyle, color = extras.accent)
+                    if (sessionRpeAvg != null) {
+                        Text(
+                            text = "RPE ${ProGymAnalytics.formatRpe(sessionRpeAvg)}",
+                            style = NumericSmallStyle,
+                            color = extras.fat
+                        )
+                    }
                 }
                 if (sesEx.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1473,10 +1503,11 @@ private fun WorkoutHistoryTab(
                         val doneSets = setsBySe[se.id].orEmpty().filter { it.isCompleted }
                         if (doneSets.isNotEmpty()) {
                             val best = doneSets.maxByOrNull { (it.weightKg ?: 0.0) * 1000 + it.actualReps }
+                            val rpeTag = best?.rpe?.let { " @${ProGymAnalytics.formatRpe(it)}" }.orEmpty()
                             val bestStr = if (best?.weightKg != null && best.weightKg > 0.0) {
-                                "${UnitConverter.formatWeight(best.weightKg, unitSystem)} × ${best.actualReps}"
+                                "${UnitConverter.formatWeight(best.weightKg, unitSystem)} × ${best.actualReps}$rpeTag"
                             } else {
-                                "${best?.actualReps ?: 0} reps"
+                                "${best?.actualReps ?: 0} reps$rpeTag"
                             }
                             Row(
                                 modifier = Modifier
