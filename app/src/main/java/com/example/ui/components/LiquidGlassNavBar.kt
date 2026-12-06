@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -53,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -69,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.KinetiqThemeExtras
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -88,11 +93,11 @@ data class LiquidGlassNavDestination(
 )
 
 private val LiquidCapsuleShape = RoundedCornerShape(32.dp)
-private val LiquidLensShape = RoundedCornerShape(26.dp)
+private val LiquidLensShape = RoundedCornerShape(29.dp)
 
 /**
- * Atmospheric gradient veil placed behind the floating Liquid Glass capsule so
- * scrolling content melts smoothly into the bottom system inset area.
+ * Atmospheric gradient veil placed behind the floating Satin Editorial capsule so
+ * scrolling content melts smoothly before reaching the bottom dock area.
  */
 @Composable
 fun BottomGlassFadeVeil(
@@ -100,13 +105,14 @@ fun BottomGlassFadeVeil(
 ) {
     val bg = MaterialTheme.colorScheme.background
     val extras = KinetiqThemeExtras.colors
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val veilBrush = remember(bg, extras.isDark) {
         Brush.verticalGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.38f to bg.copy(alpha = if (extras.isDark) 0.48f else 0.36f),
-                0.76f to bg.copy(alpha = if (extras.isDark) 0.84f else 0.78f),
-                1.00f to bg.copy(alpha = if (extras.isDark) 0.96f else 0.94f)
+                0.26f to bg.copy(alpha = if (extras.isDark) 0.72f else 0.68f),
+                0.56f to bg.copy(alpha = if (extras.isDark) 0.95f else 0.94f),
+                1.00f to bg
             )
         )
     }
@@ -114,8 +120,7 @@ fun BottomGlassFadeVeil(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .height(104.dp)
+            .height(104.dp + navBottom)
             .background(veilBrush)
     )
 }
@@ -138,7 +143,6 @@ fun LiquidGlassNavBar(
     if (destinations.isEmpty()) return
 
     val extras = KinetiqThemeExtras.colors
-    val colorScheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val safeSelectedIndex = selectedIndex.coerceIn(0, destinations.lastIndex)
@@ -205,25 +209,28 @@ fun LiquidGlassNavBar(
     }
 
     val isDark = extras.isDark
-    val capsuleShadowColor = if (isDark) Color.Black.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.16f)
+    val capsuleShadowColor = if (isDark) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.09f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 10.dp)
             .padding(bottom = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        val innerInsetDp = 5.dp
-        val innerInsetPx = with(density) { innerInsetDp.toPx() }
+        val horizontalInsetDp = 6.dp
+        val verticalInsetDp = 3.dp
+        val horizontalInsetPx = with(density) { horizontalInsetDp.toPx() }
+        val pillOverhangDp = 3.dp
+        val pillOverhangPx = with(density) { pillOverhangDp.toPx() }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(64.dp)
                 .shadow(
-                    elevation = if (isDark) 18.dp else 14.dp,
+                    elevation = if (isDark) 14.dp else 8.dp,
                     shape = LiquidCapsuleShape,
                     ambientColor = capsuleShadowColor,
                     spotColor = capsuleShadowColor
@@ -235,9 +242,9 @@ fun LiquidGlassNavBar(
                         onDragStart = { startOffset ->
                             val count = latestDestinations.size
                             if (count <= 1 || containerWidthPx <= 0f) return@detectHorizontalDragGestures
-                            val usableW = (containerWidthPx - innerInsetPx * 2f).coerceAtLeast(1f)
+                            val usableW = (containerWidthPx - horizontalInsetPx * 2f).coerceAtLeast(1f)
                             val slotW = usableW / count
-                            val rawFrac = ((startOffset.x - innerInsetPx - slotW * 0.5f) / slotW)
+                            val rawFrac = ((startOffset.x - horizontalInsetPx - slotW * 0.5f) / slotW)
                                 .coerceIn(0f, (count - 1).toFloat())
                             isScrubbing = true
                             scrubFraction = rawFrac
@@ -249,9 +256,9 @@ fun LiquidGlassNavBar(
                             change.consume()
                             val count = latestDestinations.size
                             if (count <= 1 || containerWidthPx <= 0f) return@detectHorizontalDragGestures
-                            val usableW = (containerWidthPx - innerInsetPx * 2f).coerceAtLeast(1f)
+                            val usableW = (containerWidthPx - horizontalInsetPx * 2f).coerceAtLeast(1f)
                             val slotW = usableW / count
-                            val rawFrac = ((change.position.x - innerInsetPx - slotW * 0.5f) / slotW)
+                            val rawFrac = ((change.position.x - horizontalInsetPx - slotW * 0.5f) / slotW)
                                 .coerceIn(0f, (count - 1).toFloat())
                             scrubFraction = rawFrac
                             val hovered = rawFrac.roundToInt().coerceIn(0, count - 1)
@@ -275,190 +282,213 @@ fun LiquidGlassNavBar(
                 }
                 .drawBehind {
                     val corner = CornerRadius(32.dp.toPx(), 32.dp.toPx())
-                    val count = destinations.size.coerceAtLeast(1)
-                    val usableW = (size.width - innerInsetPx * 2f).coerceAtLeast(1f)
-                    val slotW = usableW / count
-                    val lensCenterX = innerInsetPx + (animatedLensPosition + 0.5f) * slotW
 
-                    // 1. Frosted crystal translucent base
+                    // High-density recessed frosted dock (no ghost text; lets raised crystal pill pop)
                     val baseBrush = if (isDark) {
                         Brush.verticalGradient(
                             colors = listOf(
-                                extras.cardSurfaceElevated.copy(alpha = 0.80f),
-                                extras.cardSurface.copy(alpha = 0.72f),
-                                colorScheme.background.copy(alpha = 0.82f)
+                                Color(0xFF141720).copy(alpha = 0.96f),
+                                Color(0xFF0E1016).copy(alpha = 0.97f)
                             )
                         )
                     } else {
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.84f),
-                                extras.cardSurface.copy(alpha = 0.76f),
-                                extras.cardSurfaceElevated.copy(alpha = 0.80f)
+                                Color(0xFFF3F3EE).copy(alpha = 0.96f),
+                                Color(0xFFEBEBE5).copy(alpha = 0.97f)
                             )
                         )
                     }
                     drawRoundRect(brush = baseBrush, cornerRadius = corner)
 
-                    // 2. Top-edge crystal frost sheen
-                    val sheenBrush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.00f to Color.White.copy(alpha = if (isDark) 0.14f else 0.55f),
-                            0.42f to Color.White.copy(alpha = if (isDark) 0.03f else 0.12f),
-                            1.00f to Color.Transparent
-                        )
-                    )
-                    drawRoundRect(brush = sheenBrush, cornerRadius = corner)
-
-                    // 3. Dynamic refracted accent caustics tracking the live lens position
-                    val causticAlpha = (if (isDark) 0.17f else 0.12f) + scrubGlowBoost * 0.08f
-                    val causticBrush = Brush.radialGradient(
-                        colors = listOf(
-                            extras.accent.copy(alpha = causticAlpha),
-                            extras.accent.copy(alpha = causticAlpha * 0.28f),
-                            Color.Transparent
-                        ),
-                        center = Offset(lensCenterX, size.height * 0.52f),
-                        radius = (slotW * 1.45f).coerceAtLeast(1f)
-                    )
-                    drawRoundRect(brush = causticBrush, cornerRadius = corner)
-
-                    // 4. Inner hairline top bevel for curved glass depth
-                    val innerInsetStroke = 1.5.dp.toPx()
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (isDark) 0.18f else 0.75f),
-                                Color.Transparent,
-                                Color.Transparent
-                            )
-                        ),
-                        topLeft = Offset(innerInsetStroke, innerInsetStroke),
-                        size = Size(
-                            (size.width - innerInsetStroke * 2f).coerceAtLeast(0f),
-                            (size.height - innerInsetStroke * 2f).coerceAtLeast(0f)
-                        ),
-                        cornerRadius = CornerRadius(30.5.dp.toPx(), 30.5.dp.toPx()),
-                        style = Stroke(width = 0.75.dp.toPx())
-                    )
-
-                    // 5. Crisp directional specular prismatic rim
-                    val rimBrush = if (isDark) {
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = 0.38f),
-                                0.35f to Color.White.copy(alpha = 0.11f),
-                                0.75f to extras.accent.copy(alpha = 0.12f),
-                                1.00f to Color.White.copy(alpha = 0.18f)
-                            )
-                        )
+                    // Single subtle hairline edge
+                    val rimColor = if (isDark) {
+                        Color.White.copy(alpha = 0.10f)
                     } else {
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = 0.96f),
-                                0.45f to Color(0xFF94A3B8).copy(alpha = 0.24f),
-                                1.00f to Color(0xFF64748B).copy(alpha = 0.28f)
-                            )
-                        )
+                        Color.Black.copy(alpha = 0.08f)
                     }
-                    val rimHalf = 0.6.dp.toPx()
+                    val rimHalf = 0.4.dp.toPx()
                     drawRoundRect(
-                        brush = rimBrush,
+                        color = rimColor,
                         topLeft = Offset(rimHalf, rimHalf),
                         size = Size(
                             (size.width - rimHalf * 2f).coerceAtLeast(0f),
                             (size.height - rimHalf * 2f).coerceAtLeast(0f)
                         ),
                         cornerRadius = corner,
-                        style = Stroke(width = 1.2.dp.toPx())
+                        style = Stroke(width = 0.75.dp.toPx())
                     )
                 }
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerInsetDp)
+                    .padding(horizontal = horizontalInsetDp, vertical = verticalInsetDp)
             ) {
                 val count = destinations.size
                 val slotWidthDp = maxWidth / count
                 val slotWidthPx = with(density) { slotWidthDp.toPx() }
-                val lensOffsetXPx = (animatedLensPosition * slotWidthPx).roundToInt()
+                val lensOffsetXPx = (animatedLensPosition * slotWidthPx - pillOverhangPx).roundToInt()
                 val horizontalBias = ((targetLensPosition - animatedLensPosition).coerceIn(-1f, 1f)) * 0.22f
+                val pillShadowColor = if (isDark) Color.Black.copy(alpha = 0.52f) else Color.Black.copy(alpha = 0.14f)
 
-                // Sliding Refractive Liquid Glass Lens Pill
+                // Roomy Glossy 3D Curved Water-Glass Bowl Pill
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(lensOffsetXPx, 0) }
-                        .width(slotWidthDp)
+                        .width(slotWidthDp + pillOverhangDp * 2)
                         .fillMaxHeight()
                         .graphicsLayer {
                             scaleX = lensScaleX
                             scaleY = lensScaleY
                         }
+                        .shadow(
+                            elevation = if (isDark) 8.dp else 5.dp,
+                            shape = LiquidLensShape,
+                            ambientColor = pillShadowColor,
+                            spotColor = pillShadowColor
+                        )
                         .clip(LiquidLensShape)
                         .drawBehind {
-                            val lensCorner = CornerRadius(26.dp.toPx(), 26.dp.toPx())
+                            val lensCorner = CornerRadius(29.dp.toPx(), 29.dp.toPx())
+                            val radiusX = (size.width * 0.56f).coerceAtLeast(1f)
+                            val yRatio = if (size.width > 0f) (size.height / size.width).coerceAtLeast(0.1f) else 1f
 
-                            // Optical crystal droplet body
-                            val lensFill = if (isDark) {
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.White.copy(alpha = 0.21f + scrubGlowBoost * 0.07f),
-                                        0.38f to extras.accentContainer.copy(alpha = 0.72f),
-                                        1.00f to extras.accent.copy(alpha = 0.24f + scrubGlowBoost * 0.06f)
-                                    )
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.White.copy(alpha = 0.96f),
-                                        0.55f to Color.White.copy(alpha = 0.80f),
-                                        1.00f to extras.accentContainer.copy(alpha = 0.85f)
-                                    )
-                                )
-                            }
-                            drawRoundRect(brush = lensFill, cornerRadius = lensCorner)
-
-                            // Pointer-reactive specular reflection sweep across the glass droplet
-                            val glintCenterX = size.width * (0.5f + horizontalBias)
-                            val glintBrush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isDark) 0.28f + scrubGlowBoost * 0.12f else 0.72f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(glintCenterX, size.height * 0.18f),
-                                radius = (size.width * 0.72f).coerceAtLeast(1f)
-                            )
-                            drawRoundRect(brush = glintBrush, cornerRadius = lensCorner)
-
-                            // Crisp specular droplet border
-                            val lensRim = if (isDark) {
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.White.copy(alpha = 0.56f),
-                                        0.45f to extras.accent.copy(alpha = 0.36f),
-                                        1.00f to Color.White.copy(alpha = 0.20f)
-                                    )
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.White,
-                                        0.50f to extras.accent.copy(alpha = 0.26f),
-                                        1.00f to Color(0xFF94A3B8).copy(alpha = 0.22f)
-                                    )
-                                )
-                            }
-                            val strokeHalf = 0.55.dp.toPx()
+                            // 1. Base crystal fill
                             drawRoundRect(
-                                brush = lensRim,
-                                topLeft = Offset(strokeHalf, strokeHalf),
+                                brush = if (isDark) {
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFF283245).copy(alpha = 0.94f),
+                                            Color(0xFF1A202D).copy(alpha = 0.96f)
+                                        )
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFFFDFEFE),
+                                            Color(0xFFF2F5F8)
+                                        )
+                                    )
+                                },
+                                cornerRadius = lensCorner
+                            )
+
+                            // 2. 3D elliptical bowl curvature — rounds ALL 4 borders backward into depth
+                            withTransform({
+                                scale(scaleX = 1f, scaleY = yRatio, pivot = center)
+                            }) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colorStops = if (isDark) {
+                                            arrayOf(
+                                                0.00f to Color.White.copy(alpha = 0.08f),
+                                                0.54f to Color.Transparent,
+                                                0.78f to Color.Black.copy(alpha = 0.22f),
+                                                0.92f to Color.Black.copy(alpha = 0.40f),
+                                                1.00f to Color.Black.copy(alpha = 0.54f)
+                                            )
+                                        } else {
+                                            arrayOf(
+                                                0.00f to Color.White.copy(alpha = 0.65f),
+                                                0.58f to Color.Transparent,
+                                                0.80f to Color(0xFF64748B).copy(alpha = 0.09f),
+                                                0.92f to Color(0xFF334155).copy(alpha = 0.16f),
+                                                1.00f to Color(0xFF1E293B).copy(alpha = 0.21f)
+                                            )
+                                        },
+                                        center = center,
+                                        radius = radiusX
+                                    ),
+                                    radius = radiusX,
+                                    center = center
+                                )
+                            }
+
+                            // 3. Soft curved upper dome water meniscus shine
+                            val glossPadX = 7.dp.toPx()
+                            val glossPadTop = 2.5.dp.toPx()
+                            val glossW = (size.width - glossPadX * 2f).coerceAtLeast(0f)
+                            val glossH = size.height * 0.34f
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = (if (isDark) 0.28f else 0.96f) + scrubGlowBoost * 0.06f),
+                                        Color.White.copy(alpha = if (isDark) 0.06f else 0.28f),
+                                        Color.Transparent
+                                    ),
+                                    startY = glossPadTop,
+                                    endY = glossPadTop + glossH
+                                ),
+                                topLeft = Offset(glossPadX, glossPadTop),
+                                size = Size(glossW, glossH),
+                                cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx())
+                            )
+
+                            // 4. Lower bowl light-trap caustic + moving drag glint
+                            val glintCenterX = size.width * (0.5f + horizontalBias)
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = (if (isDark) 0.22f else 0.72f) + scrubGlowBoost * 0.14f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(glintCenterX, size.height * 0.18f),
+                                    radius = (size.width * 0.58f).coerceAtLeast(1f)
+                                ),
+                                cornerRadius = lensCorner
+                            )
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.85f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.94f),
+                                    radius = (size.width * 0.52f).coerceAtLeast(1f)
+                                ),
+                                cornerRadius = lensCorner
+                            )
+
+                            // 5. Recessed inner glass rim highlight tucked slightly behind curved edge
+                            val insetRim = 1.6.dp.toPx()
+                            val insetCorner = CornerRadius(27.4.dp.toPx(), 27.4.dp.toPx())
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colorStops = if (isDark) {
+                                        arrayOf(
+                                            0.00f to Color.White.copy(alpha = 0.42f),
+                                            0.45f to Color.White.copy(alpha = 0.12f),
+                                            1.00f to Color.White.copy(alpha = 0.28f)
+                                        )
+                                    } else {
+                                        arrayOf(
+                                            0.00f to Color.White,
+                                            0.50f to Color.White.copy(alpha = 0.45f),
+                                            1.00f to Color.White.copy(alpha = 0.92f)
+                                        )
+                                    }
+                                ),
+                                topLeft = Offset(insetRim, insetRim),
                                 size = Size(
-                                    (size.width - strokeHalf * 2f).coerceAtLeast(0f),
-                                    (size.height - strokeHalf * 2f).coerceAtLeast(0f)
+                                    (size.width - insetRim * 2f).coerceAtLeast(0f),
+                                    (size.height - insetRim * 2f).coerceAtLeast(0f)
+                                ),
+                                cornerRadius = insetCorner,
+                                style = Stroke(width = 1.1.dp.toPx())
+                            )
+
+                            // 6. Outer dark wrap hairline completing the 3D rolled-back border
+                            val outerHalf = 0.45.dp.toPx()
+                            drawRoundRect(
+                                color = if (isDark) Color.Black.copy(alpha = 0.48f) else Color(0xFF1E293B).copy(alpha = 0.16f),
+                                topLeft = Offset(outerHalf, outerHalf),
+                                size = Size(
+                                    (size.width - outerHalf * 2f).coerceAtLeast(0f),
+                                    (size.height - outerHalf * 2f).coerceAtLeast(0f)
                                 ),
                                 cornerRadius = lensCorner,
-                                style = Stroke(width = 1.1.dp.toPx())
+                                style = Stroke(width = 0.85.dp.toPx())
                             )
                         }
                 )
@@ -479,7 +509,7 @@ fun LiquidGlassNavBar(
                             label = "liquid_tint_${dest.route}"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.09f else 0.96f,
+                            targetValue = if (isActive) 1.06f else 0.96f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
                                 stiffness = Spring.StiffnessMedium
@@ -498,14 +528,14 @@ fun LiquidGlassNavBar(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(
                                         bounded = true,
-                                        color = extras.accent.copy(alpha = 0.18f)
+                                        color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f)
                                     ),
                                     role = Role.Tab
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectDestination(dest.route)
                                 }
-                                .padding(horizontal = 2.dp, vertical = 4.dp)
+                                .padding(horizontal = 1.dp, vertical = 3.dp)
                                 .testTag("nav_${dest.route}"),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -515,7 +545,7 @@ fun LiquidGlassNavBar(
                                 contentDescription = dest.label,
                                 tint = contentTint,
                                 modifier = Modifier
-                                    .size(21.dp)
+                                    .size(20.dp)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale
@@ -525,11 +555,14 @@ fun LiquidGlassNavBar(
                             Text(
                                 text = dest.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    letterSpacing = (-0.1).sp,
                                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = contentTint,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                overflow = TextOverflow.Clip
                             )
                         }
                     }
@@ -553,19 +586,19 @@ fun LiquidGlassNavigationRail(
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
     val isDark = extras.isDark
-    val railBrush = remember(extras.cardSurface, extras.cardSurfaceElevated, isDark) {
+    val railBrush = remember(isDark) {
         if (isDark) {
             Brush.verticalGradient(
                 listOf(
-                    extras.cardSurfaceElevated.copy(alpha = 0.92f),
-                    extras.cardSurface.copy(alpha = 0.88f)
+                    Color(0xFF171A23).copy(alpha = 0.96f),
+                    Color(0xFF12141B).copy(alpha = 0.97f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.94f),
-                    extras.cardSurface.copy(alpha = 0.88f)
+                    Color(0xFFFCFCFA).copy(alpha = 0.96f),
+                    Color(0xFFF6F6F2).copy(alpha = 0.97f)
                 )
             )
         }
@@ -607,7 +640,7 @@ fun LiquidGlassNavigationRail(
                         selectedTextColor = extras.accent,
                         unselectedIconColor = extras.textMuted,
                         unselectedTextColor = extras.textMuted,
-                        indicatorColor = extras.accentContainer.copy(alpha = 0.85f)
+                        indicatorColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5DF)
                     ),
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -617,7 +650,7 @@ fun LiquidGlassNavigationRail(
         }
         VerticalDivider(
             thickness = 0.75.dp,
-            color = if (isDark) Color.White.copy(alpha = 0.12f) else extras.subtleBorder
+            color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
         )
     }
 }

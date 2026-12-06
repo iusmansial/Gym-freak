@@ -173,24 +173,12 @@ fun InteractiveMuscleMapCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "ANATOMICAL MUSCLE MAP",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = extras.accent
-                )
-                Text(
-                    text = if (modeIndex == 0) {
-                        "$totalWeeklySets working sets in last 7 days"
-                    } else {
-                        if (fatiguedCount == 0) "All major groups ready or recovering"
-                        else "$fatiguedCount muscle group${if (fatiguedCount == 1) "" else "s"} fatigued"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extras.textMuted
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "MUSCLE MAP",
+                style = MaterialTheme.typography.labelMedium,
+                color = extras.accent,
+                maxLines = 1
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Volume", "Recovery").forEachIndexed { idx, label ->
                     val active = modeIndex == idx
@@ -215,13 +203,27 @@ fun InteractiveMuscleMapCard(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) extras.accent else extras.textMuted
+                                color = if (active) extras.accent else extras.textMuted,
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (modeIndex == 0) {
+                "$totalWeeklySets working sets in last 7 days"
+            } else {
+                if (fatiguedCount == 0) "All major groups ready or recovering"
+                else "$fatiguedCount muscle group${if (fatiguedCount == 1) "" else "s"} fatigued"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = extras.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 

@@ -6,7 +6,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,17 +27,24 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -45,6 +56,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.SetType
 import com.example.ui.components.BottomGlassFadeVeil
+import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.LiquidGlassNavBar
 import com.example.ui.components.LiquidGlassNavDestination
 import com.example.ui.components.LiquidGlassNavigationRail
@@ -59,6 +71,8 @@ import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.WorkoutCompletionDialog
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.KinetiqTheme
+import com.example.ui.theme.KinetiqThemeExtras
+import com.example.ui.theme.ObsidianVoltCanvas
 import com.example.ui.viewmodel.FitnessViewModel
 import com.example.ui.viewmodel.RestTimerState
 
@@ -89,20 +103,33 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
     val personalRecords by vm.personalRecords.collectAsStateWithLifecycle()
     val currentStreakDays by vm.currentStreakDays.collectAsStateWithLifecycle()
     val previousPerformanceMap by vm.previousPerformanceMap.collectAsStateWithLifecycle()
+    val isProfileLoaded by vm.isProfileLoaded.collectAsStateWithLifecycle()
     val showOnboarding by vm.showOnboarding.collectAsStateWithLifecycle()
     val muscleVolumeThisWeek by vm.muscleVolumeThisWeek.collectAsStateWithLifecycle()
     val muscleRecoveryMap by vm.muscleRecoveryMap.collectAsStateWithLifecycle()
     val overloadSuggestions by vm.overloadSuggestions.collectAsStateWithLifecycle()
 
     val selectedNutritionDate by vm.selectedNutritionDate.collectAsStateWithLifecycle()
+    val todayIso by vm.todayIso.collectAsStateWithLifecycle()
     val showLiveWorkout by vm.showLiveWorkout.collectAsStateWithLifecycle()
     val completionSummary by vm.completionSummary.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshCurrentDateIfNeeded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
-        if (snackbarMessage != null) {
-            snackbarHostState.showSnackbar(snackbarMessage!!)
+        snackbarMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
             vm.clearSnackbar()
         }
     }
@@ -129,7 +156,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
         }
     }
 
-    KinetiqTheme(themeMode = profile.themeEnum()) {
+    val startupThemeMode = if (isProfileLoaded) profile.themeEnum() else vm.cachedStartupThemeMode
+    KinetiqTheme(themeMode = startupThemeMode) {
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentDestination = navBackStackEntry?.destination
         val selectedIndex = remember(currentDestination, destinations) {
@@ -138,7 +166,18 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
             }.coerceAtLeast(0)
         }
 
-        if (showOnboarding) {
+        if (!isProfileLoaded) {
+            val preLoadBg = if (!vm.hasCachedStartupTheme) {
+                if (isSystemInDarkTheme()) ObsidianVoltCanvas else Color.White
+            } else {
+                MaterialTheme.colorScheme.background
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(preLoadBg)
+            )
+        } else if (showOnboarding) {
             OnboardingScreen(
                 initialProfile = profile,
                 onSetThemeMode = remember(vm) { { mode -> vm.setThemeMode(mode) } },
@@ -219,7 +258,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     elapsedFlow = vm.activeElapsedSeconds,
                                     muscleVolumeThisWeek = muscleVolumeThisWeek,
                                     lastCompletedSession = completedSessions.firstOrNull(),
-                                    onRepeatLastWorkout = remember<(Long) -> Unit>(vm) { { vm.repeatWorkoutSession(it) } }
+                                    onRepeatLastWorkout = remember<(Long) -> Unit>(vm) { { vm.repeatWorkoutSession(it) } },
+                                    todayIso = todayIso
                                 )
                             }
 
@@ -277,6 +317,7 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     dietPlanDays = dietPlanDays,
                                     waterLogs = waterLogs,
                                     recommendedTargets = recommended,
+                                    todayIso = todayIso,
                                     onSelectDate = remember(vm) { { vm.setNutritionDate(it) } },
                                     onLogFood = remember(vm) { { mt, f, q -> vm.logFood(mt, f, q) } },
                                     onLogSavedMeal = remember(vm) { { mt, sm -> vm.logSavedMeal(mt, sm) } },
@@ -314,7 +355,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     onAddBodyProgress = remember(vm) { { entry, uri -> vm.addBodyProgress(entry, uri) } },
                                     onDeleteBodyProgress = remember(vm) { { vm.deleteBodyProgress(it) } },
                                     muscleVolumeThisWeek = muscleVolumeThisWeek,
-                                    muscleRecoveryMap = muscleRecoveryMap
+                                    muscleRecoveryMap = muscleRecoveryMap,
+                                    onShowMessage = remember(vm) { { msg -> vm.showMessage(msg) } }
                                 )
                             }
 
@@ -328,7 +370,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     onExportBackup = remember(vm) { { vm.exportBackup(it) } },
                                     onImportBackup = remember(vm) { { vm.importBackup(it) } },
                                     onResetData = remember(vm) { { vm.resetAllData() } },
-                                    onReopenOnboarding = remember<() -> Unit>(vm) { { vm.reopenOnboarding() } }
+                                    onReopenOnboarding = remember<() -> Unit>(vm) { { vm.reopenOnboarding() } },
+                                    onShowMessage = remember(vm) { { msg -> vm.showMessage(msg) } }
                                 )
                             }
                                 }
@@ -346,6 +389,7 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                 )
                             }
 
+                            val snackbarExtras = KinetiqThemeExtras.colors
                             SnackbarHost(
                                 hostState = snackbarHostState,
                                 modifier = Modifier
@@ -355,7 +399,15 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                         start = 16.dp,
                                         end = 16.dp
                                     )
-                            )
+                            ) { data ->
+                                Snackbar(
+                                    snackbarData = data,
+                                    shape = KinetiqSquircleMedium,
+                                    containerColor = snackbarExtras.cardSurfaceElevated,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    actionColor = snackbarExtras.accent
+                                )
+                            }
                         }
                     }
                 }

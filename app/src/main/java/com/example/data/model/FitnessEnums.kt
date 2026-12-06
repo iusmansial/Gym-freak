@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import java.util.Locale
+
 enum class MuscleGroup(val label: String, val iconCategory: String) {
     CHEST("Chest", "chest"),
     BACK("Back", "back"),
@@ -67,12 +69,9 @@ enum class UnitSystem(val label: String, val weightUnit: String, val lengthUnit:
 }
 
 enum class ThemeMode(val label: String, val subtitle: String = "") {
-    OBSIDIAN_VOLT("Obsidian Volt", "Electric chartreuse on deep midnight"),
-    CARBON_EMBER("Carbon Ember", "Signal ember coral on matte onyx"),
-    ARCTIC_MINT("Arctic Mint", "Nordic mint on abyss slate"),
-    MIDNIGHT_COBALT("Midnight Cobalt", "Electric cobalt on indigo carbon"),
-    LIGHT("Alabaster Studio", "Editorial ivory & crisp obsidian"),
-    SYSTEM("System", "Match device dark/light");
+    OBSIDIAN_VOLT("Obsidian Volt", "Electric lime on obsidian"),
+    LIGHT("Alabaster Studio", "Editorial ivory & ember"),
+    SYSTEM("System", "Match device appearance");
 
     companion object {
         fun fromStored(raw: String?): ThemeMode {
@@ -131,11 +130,11 @@ object UnitConverter {
 
     fun formatWeight(kg: Double, unitSystem: UnitSystem): String {
         return if (unitSystem == UnitSystem.METRIC) {
-            val formatted = if (kg % 1.0 == 0.0) kg.toInt().toString() else String.format("%.1f", kg)
+            val formatted = if (kg % 1.0 == 0.0) kg.toInt().toString() else String.format(Locale.US, "%.1f", kg)
             "$formatted kg"
         } else {
             val lb = kg * KG_TO_LB
-            val formatted = String.format("%.1f", lb)
+            val formatted = String.format(Locale.US, "%.1f", lb)
             "$formatted lb"
         }
     }
@@ -150,9 +149,9 @@ object UnitConverter {
 
     fun formatLength(cm: Double, unitSystem: UnitSystem): String {
         return if (unitSystem == UnitSystem.METRIC) {
-            "${String.format("%.1f", cm)} cm"
+            "${String.format(Locale.US, "%.1f", cm)} cm"
         } else {
-            "${String.format("%.1f", cm * CM_TO_IN)} in"
+            "${String.format(Locale.US, "%.1f", cm * CM_TO_IN)} in"
         }
     }
 
@@ -162,9 +161,9 @@ object UnitConverter {
 
     fun formatWater(ml: Int, unitSystem: UnitSystem): String {
         return if (unitSystem == UnitSystem.METRIC) {
-            if (ml >= 1000) "${String.format("%.2f", ml / 1000.0)} L" else "$ml ml"
+            if (ml >= 1000) "${String.format(Locale.US, "%.2f", ml / 1000.0)} L" else "$ml ml"
         } else {
-            "${String.format("%.1f", ml * ML_TO_OZ)} oz"
+            "${String.format(Locale.US, "%.1f", ml * ML_TO_OZ)} oz"
         }
     }
 }

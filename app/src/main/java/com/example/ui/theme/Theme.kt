@@ -46,96 +46,6 @@ private val ObsidianVoltColorScheme = darkColorScheme(
     onError = ObsidianVoltCanvas
 )
 
-private val CarbonEmberColorScheme = darkColorScheme(
-    primary = CarbonEmberAccent,
-    onPrimary = Color.White,
-    primaryContainer = CarbonEmberAccentContainer,
-    onPrimaryContainer = CarbonEmberAccent,
-    secondary = CarbonEmberGreen,
-    onSecondary = CarbonEmberCanvas,
-    secondaryContainer = CarbonEmberGreenContainer,
-    onSecondaryContainer = CarbonEmberGreen,
-    tertiary = CarbonEmberFat,
-    onTertiary = CarbonEmberCanvas,
-    tertiaryContainer = Color(0xFF2E1E04),
-    onTertiaryContainer = CarbonEmberFat,
-    background = CarbonEmberCanvas,
-    onBackground = CarbonEmberCarbs,
-    surface = CarbonEmberSurface,
-    onSurface = CarbonEmberCarbs,
-    surfaceVariant = CarbonEmberElevated,
-    onSurfaceVariant = Color(0xFF9496A1),
-    surfaceContainerLowest = CarbonEmberCanvas,
-    surfaceContainerLow = CarbonEmberSurface,
-    surfaceContainer = CarbonEmberElevated,
-    surfaceContainerHigh = CarbonEmberSurfaceHigh,
-    surfaceContainerHighest = CarbonEmberTopRim,
-    outline = CarbonEmberTopRim,
-    outlineVariant = Color.White.copy(alpha = 0.08f),
-    error = HardwareRed,
-    onError = CarbonEmberCanvas
-)
-
-private val ArcticMintColorScheme = darkColorScheme(
-    primary = ArcticMintAccent,
-    onPrimary = ArcticMintCanvas,
-    primaryContainer = ArcticMintAccentContainer,
-    onPrimaryContainer = ArcticMintAccent,
-    secondary = ArcticMintAccent,
-    onSecondary = ArcticMintCanvas,
-    secondaryContainer = ArcticMintAccentContainer,
-    onSecondaryContainer = ArcticMintAccent,
-    tertiary = ArcticMintFat,
-    onTertiary = ArcticMintCanvas,
-    tertiaryContainer = ArcticMintCaloriesContainer,
-    onTertiaryContainer = ArcticMintCalories,
-    background = ArcticMintCanvas,
-    onBackground = ArcticMintCarbs,
-    surface = ArcticMintSurface,
-    onSurface = ArcticMintCarbs,
-    surfaceVariant = ArcticMintElevated,
-    onSurfaceVariant = Color(0xFF8CA0B0),
-    surfaceContainerLowest = ArcticMintCanvas,
-    surfaceContainerLow = ArcticMintSurface,
-    surfaceContainer = ArcticMintElevated,
-    surfaceContainerHigh = ArcticMintSurfaceHigh,
-    surfaceContainerHighest = ArcticMintTopRim,
-    outline = ArcticMintTopRim,
-    outlineVariant = Color.White.copy(alpha = 0.08f),
-    error = HardwareRed,
-    onError = ArcticMintCanvas
-)
-
-private val MidnightCobaltColorScheme = darkColorScheme(
-    primary = MidnightCobaltAccent,
-    onPrimary = Color.White,
-    primaryContainer = MidnightCobaltAccentContainer,
-    onPrimaryContainer = MidnightCobaltAccent,
-    secondary = MidnightCobaltGreen,
-    onSecondary = MidnightCobaltCanvas,
-    secondaryContainer = MidnightCobaltGreenContainer,
-    onSecondaryContainer = MidnightCobaltGreen,
-    tertiary = MidnightCobaltFat,
-    onTertiary = MidnightCobaltCanvas,
-    tertiaryContainer = MidnightCobaltCaloriesContainer,
-    onTertiaryContainer = MidnightCobaltCalories,
-    background = MidnightCobaltCanvas,
-    onBackground = MidnightCobaltCarbs,
-    surface = MidnightCobaltSurface,
-    onSurface = MidnightCobaltCarbs,
-    surfaceVariant = MidnightCobaltElevated,
-    onSurfaceVariant = Color(0xFF8E9BB5),
-    surfaceContainerLowest = MidnightCobaltCanvas,
-    surfaceContainerLow = MidnightCobaltSurface,
-    surfaceContainer = MidnightCobaltElevated,
-    surfaceContainerHigh = MidnightCobaltSurfaceHigh,
-    surfaceContainerHighest = MidnightCobaltTopRim,
-    outline = MidnightCobaltTopRim,
-    outlineVariant = Color.White.copy(alpha = 0.08f),
-    error = HardwareRed,
-    onError = MidnightCobaltCanvas
-)
-
 private val AlabasterLightColorScheme = lightColorScheme(
     primary = AlabasterAccent,
     onPrimary = Color.White,
@@ -187,20 +97,12 @@ fun KinetiqTheme(
     val useDarkTheme = resolvedMode != ThemeMode.LIGHT
 
     val colorScheme = when (resolvedMode) {
-        ThemeMode.OBSIDIAN_VOLT -> ObsidianVoltColorScheme
-        ThemeMode.CARBON_EMBER -> CarbonEmberColorScheme
-        ThemeMode.ARCTIC_MINT -> ArcticMintColorScheme
-        ThemeMode.MIDNIGHT_COBALT -> MidnightCobaltColorScheme
         ThemeMode.LIGHT -> AlabasterLightColorScheme
-        ThemeMode.SYSTEM -> ObsidianVoltColorScheme
+        ThemeMode.OBSIDIAN_VOLT, ThemeMode.SYSTEM -> ObsidianVoltColorScheme
     }
     val extendedColors = when (resolvedMode) {
-        ThemeMode.OBSIDIAN_VOLT -> ObsidianVoltExtendedColors
-        ThemeMode.CARBON_EMBER -> CarbonEmberExtendedColors
-        ThemeMode.ARCTIC_MINT -> ArcticMintExtendedColors
-        ThemeMode.MIDNIGHT_COBALT -> MidnightCobaltExtendedColors
         ThemeMode.LIGHT -> AlabasterExtendedColors
-        ThemeMode.SYSTEM -> ObsidianVoltExtendedColors
+        ThemeMode.OBSIDIAN_VOLT, ThemeMode.SYSTEM -> ObsidianVoltExtendedColors
     }
 
     val view = LocalView.current

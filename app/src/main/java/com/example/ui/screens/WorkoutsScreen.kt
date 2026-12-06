@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -156,6 +158,7 @@ fun WorkoutsScreen(
     var editingRoutine by remember { mutableStateOf<WorkoutRoutineEntity?>(null) }
     var showRoutineEditor by remember { mutableStateOf(false) }
     var showNewPlanDialog by remember { mutableStateOf(false) }
+    var deletePlanTarget by remember { mutableStateOf<TrainingPlanEntity?>(null) }
     var assignDayTarget by remember { mutableStateOf<Int?>(null) }
     var renameTarget by remember { mutableStateOf<WorkoutRoutineEntity?>(null) }
     var deleteRoutineTarget by remember { mutableStateOf<WorkoutRoutineEntity?>(null) }
@@ -246,7 +249,7 @@ fun WorkoutsScreen(
                 },
                 onNewPlan = { showNewPlanDialog = true },
                 onBrowsePrograms = { showProgramTemplatesSheet = true },
-                onDeletePlan = onDeletePlan,
+                onDeletePlan = { plan -> deletePlanTarget = plan },
                 onChangeDayAssignment = { assignDayTarget = it },
                 onStartRoutine = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -369,56 +372,31 @@ fun WorkoutsScreen(
 
     // Assign Routine to Weekday Sheet
     if (assignDayTarget != null && activePlan != null) {
-        val day = assignDayTarget!!
-        ModalBottomSheet(
-            onDismissRequest = { assignDayTarget = null },
-            containerColor = extras.cardSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        assignDayTarget?.let { day ->
+            ModalBottomSheet(
+                onDismissRequest = { assignDayTarget = null },
+                containerColor = extras.cardSurface
             ) {
-                Text(
-                    text = "Assign ${FitnessRepository.dayNameFull(day)}",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Surface(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .clip(KinetiqSquircleMedium)
-                        .pressScaleClickable {
-                            onAssignRoutineToDay(activePlan.id, day, null)
-                            assignDayTarget = null
-                        },
-                    shape = KinetiqSquircleMedium,
-                    color = extras.cardSurfaceElevated,
-                    border = BorderStroke(0.5.dp, extras.subtleBorder)
+                        .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Rest & Recovery Day", style = MaterialTheme.typography.titleMedium)
-                            Text("No workout scheduled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                planRoutines.forEach { r ->
-                    val count = routineExercises.count { it.routineId == r.id }
+                    Text(
+                        text = "Assign ${FitnessRepository.dayNameFull(day)}",
+                        style = MaterialTheme.typography.titleLarge
+                    )
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
                             .clip(KinetiqSquircleMedium)
                             .pressScaleClickable {
-                                onAssignRoutineToDay(activePlan.id, day, r.id)
+                                onAssignRoutineToDay(activePlan.id, day, null)
                                 assignDayTarget = null
                             },
                         shape = KinetiqSquircleMedium,
@@ -430,13 +408,41 @@ fun WorkoutsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(r.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "${r.focusTag} • $count exercises",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Column {
+                                Text("Rest & Recovery Day", style = MaterialTheme.typography.titleMedium)
+                                Text("No workout scheduled", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+
+                    planRoutines.forEach { r ->
+                        val count = routineExercises.count { it.routineId == r.id }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clip(KinetiqSquircleMedium)
+                                .pressScaleClickable {
+                                    onAssignRoutineToDay(activePlan.id, day, r.id)
+                                    assignDayTarget = null
+                                },
+                            shape = KinetiqSquircleMedium,
+                            color = extras.cardSurfaceElevated,
+                            border = BorderStroke(0.5.dp, extras.subtleBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(r.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "${r.focusTag} • $count exercises",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -445,9 +451,23 @@ fun WorkoutsScreen(
         }
     }
 
+    // Delete Training Plan Confirmation
+    deletePlanTarget?.let { targetPlan ->
+        ConfirmActionDialog(
+            title = "Delete \"${targetPlan.name}\"?",
+            message = "This removes the training plan along with its scheduled routines.",
+            confirmLabel = "Delete Plan",
+            isDestructive = true,
+            onConfirm = {
+                onDeletePlan(targetPlan.id)
+                deletePlanTarget = null
+            },
+            onDismiss = { deletePlanTarget = null }
+        )
+    }
+
     // Rename Routine Dialog
-    if (renameTarget != null) {
-        val target = renameTarget!!
+    renameTarget?.let { target ->
         var newName by remember(target.id) { mutableStateOf(target.name) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
@@ -483,8 +503,7 @@ fun WorkoutsScreen(
     }
 
     // Delete Routine Confirmation
-    if (deleteRoutineTarget != null) {
-        val target = deleteRoutineTarget!!
+    deleteRoutineTarget?.let { target ->
         ConfirmActionDialog(
             title = "Delete \"${target.name}\"?",
             message = "Any scheduled days using this routine will switch to Rest Days.",
@@ -499,8 +518,7 @@ fun WorkoutsScreen(
     }
 
     // Exercise Detail Bottom Sheet
-    if (selectedExerciseDetail != null) {
-        val ex = selectedExerciseDetail!!
+    selectedExerciseDetail?.let { ex ->
         val pr = personalRecords.firstOrNull { it.exerciseId == ex.id }
         val guide = remember(ex.id, ex.name) { ExerciseCoachingGuide.forExercise(ex) }
         var noteText by remember(ex.id) { mutableStateOf(ex.notes) }
@@ -733,7 +751,7 @@ private fun WeeklyScheduleTab(
     onSelectPlan: (Long) -> Unit,
     onNewPlan: () -> Unit,
     onBrowsePrograms: () -> Unit,
-    onDeletePlan: (Long) -> Unit,
+    onDeletePlan: (TrainingPlanEntity) -> Unit,
     onChangeDayAssignment: (Int) -> Unit,
     onStartRoutine: (Long) -> Unit,
     onEditRoutine: (WorkoutRoutineEntity) -> Unit
@@ -1013,7 +1031,7 @@ private fun WeeklyScheduleTab(
         if (plans.size > 1 && activePlan != null) {
             item {
                 TextButton(
-                    onClick = { onDeletePlan(activePlan.id) },
+                    onClick = { onDeletePlan(activePlan) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -1560,14 +1578,14 @@ private fun WorkoutHistoryTab(
         }
     }
 
-    if (deleteTarget != null) {
+    deleteTarget?.let { target ->
         ConfirmActionDialog(
             title = "Delete Workout Log?",
-            message = "Remove ${deleteTarget!!.routineName} (${deleteTarget!!.dateIso}) from your history?",
+            message = "Remove ${target.routineName} (${target.dateIso}) from your history?",
             confirmLabel = "Delete",
             isDestructive = true,
             onConfirm = {
-                onDeleteSession(deleteTarget!!.id)
+                onDeleteSession(target.id)
                 deleteTarget = null
             },
             onDismiss = { deleteTarget = null }
@@ -1597,7 +1615,10 @@ private fun CustomExerciseDialog(
         shape = KinetiqSquircleLarge,
         title = { Text("Create Custom Exercise") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1720,7 +1741,7 @@ private fun CustomExerciseDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ProgramTemplatesSheet(
     onActivateTemplate: (String) -> Unit,
@@ -1803,11 +1824,10 @@ private fun ProgramTemplatesSheet(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(
                                     "${tpl.daysPerWeek}d/wk",
@@ -1824,6 +1844,8 @@ private fun ProgramTemplatesSheet(
                                             text = tag,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }

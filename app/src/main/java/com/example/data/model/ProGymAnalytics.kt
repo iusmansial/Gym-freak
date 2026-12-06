@@ -241,15 +241,18 @@ object ProGymAnalytics {
         while (end < active.lastIndex && active[end + 1].supersetGroupId == group) end++
         if (end - start < 1) return null
 
-        // Count completed sets for the current exercise (post-toggle: assume +1 on current set)
-        val currentCompletedCount = setsBySe[completedSessionExerciseId].orEmpty().count { it.isCompleted } + 1
+        // Count completed non-warmup sets for the current exercise (post-toggle: assume +1 on current set)
+        val currentSets = setsBySe[completedSessionExerciseId].orEmpty()
+        val currentCompletedCount = currentSets.count { it.isCompleted && it.setTypeEnum() != SetType.WARMUP } + 1
 
-        // Look ahead to the next exercise in the superset that has fewer completed sets than current
+        // Look ahead in this superset block; finishing the last partner ends the round and triggers rest
         for (idx in (currentIdx + 1)..end) {
             val candidate = active[idx]
             val candidateSets = setsBySe[candidate.id].orEmpty()
-            val candidateCompleted = candidateSets.count { it.isCompleted }
-            if (candidateCompleted < currentCompletedCount && candidateSets.any { !it.isCompleted }) {
+            val candidateWorkingCompleted = candidateSets.count { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            if (candidateWorkingCompleted < currentCompletedCount &&
+                candidateSets.any { !it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            ) {
                 return candidate
             }
         }

@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -65,6 +66,7 @@ import com.example.data.local.WorkoutRoutineEntity
 import com.example.data.local.WorkoutSessionEntity
 import com.example.data.model.MuscleGroup
 import com.example.data.model.UnitConverter
+import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
 import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqHeroCard
@@ -118,17 +120,17 @@ fun HomeScreen(
     elapsedFlow: StateFlow<Long>? = null,
     muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap(),
     lastCompletedSession: WorkoutSessionEntity? = null,
-    onRepeatLastWorkout: (Long) -> Unit = {}
+    onRepeatLastWorkout: (Long) -> Unit = {},
+    todayIso: String = FitnessRepository.todayIso()
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
     val unitSystem = profile.unitEnum()
-    val todayIso = remember { FitnessRepository.todayIso() }
-    val todayDow = remember { FitnessRepository.todayDayOfWeekMon1() }
+    val todayDow = remember(todayIso) { FitnessRepository.todayDayOfWeekMon1() }
 
-    var selectedDow by remember { mutableIntStateOf(todayDow) }
+    var selectedDow by remember(todayIso) { mutableIntStateOf(todayDow) }
 
-    val greeting = remember {
+    val greeting = remember(todayIso) {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         when {
             hour < 12 -> "Good morning"
@@ -136,7 +138,7 @@ fun HomeScreen(
             else -> "Good evening"
         }
     }
-    val formattedDate = remember {
+    val formattedDate = remember(todayIso) {
         SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
     }
 
@@ -173,7 +175,7 @@ fun HomeScreen(
     }
 
     // Weekly consistency (Mon..Sun of current week)
-    val weekDays = remember {
+    val weekDays = remember(todayIso) {
         val cal = Calendar.getInstance()
         val currentDow = FitnessRepository.todayDayOfWeekMon1()
         cal.add(Calendar.DAY_OF_YEAR, -(currentDow - 1))
@@ -227,7 +229,8 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "$greeting, ${profile.name}",
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -431,7 +434,7 @@ fun HomeScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -441,11 +444,12 @@ fun HomeScreen(
                                 "${FitnessRepository.dayNameFull(selectedDow).uppercase()}'S SESSION"
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = extras.accent
+                            color = extras.accent,
+                            maxLines = 1
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterEnd
                         ) {
                             if (!isViewingToday) {
                                 Surface(
@@ -496,7 +500,8 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End
                                 )
                             }
                         }
@@ -665,12 +670,18 @@ fun HomeScreen(
                                     .height(50.dp)
                                     .testTag("home_quick_workout_button"),
                                 shape = KinetiqSquircleMedium,
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = extras.accent,
                                     contentColor = extras.onAccent
                                 )
                             ) {
-                                Text("Quick Session", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Quick Session",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Surface(
                                 modifier = Modifier
@@ -985,20 +996,24 @@ fun HomeScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val waterSmallMl = if (unitSystem == UnitSystem.METRIC) 250 else 237
+                        val waterSmallLabel = if (unitSystem == UnitSystem.METRIC) "+250ml" else "+8 oz"
+                        val waterLargeMl = if (unitSystem == UnitSystem.METRIC) 500 else 473
+                        val waterLargeLabel = if (unitSystem == UnitSystem.METRIC) "+500ml" else "+16 oz"
                         QuickWaterChip(
-                            label = "+250ml",
+                            label = waterSmallLabel,
                             testTag = "home_water_250",
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onLogWater(250)
+                                onLogWater(waterSmallMl)
                             }
                         )
                         QuickWaterChip(
-                            label = "+500ml",
+                            label = waterLargeLabel,
                             testTag = "home_water_500",
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onLogWater(500)
+                                onLogWater(waterLargeMl)
                             }
                         )
                     }

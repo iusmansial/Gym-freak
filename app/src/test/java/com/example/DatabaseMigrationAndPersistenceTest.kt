@@ -2,11 +2,13 @@ package com.example
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.backup.BackupManager
+import com.example.data.local.BodyProgressEntity
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.KinetiqDatabase
 import com.example.data.local.UserProfileEntity
@@ -26,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -372,6 +376,7 @@ class DatabaseMigrationAndPersistenceTest {
 
         // Open the v1 DB through Room v5 with MIGRATION_1_2 .. MIGRATION_4_5
         val migratedRoomDb = Room.databaseBuilder(context, KinetiqDatabase::class.java, dbName)
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
             .addMigrations(
                 KinetiqDatabase.MIGRATION_1_2,
                 KinetiqDatabase.MIGRATION_2_3,
@@ -865,5 +870,102 @@ class DatabaseMigrationAndPersistenceTest {
         repository.toggleSessionSupersetWithNext(repeatedSessionId, afterUnlink[1].id)
         val afterRelink = db.workoutSessionDao().getSessionExercisesOnce(repeatedSessionId).sortedBy { it.orderIndex }
         assertEquals(listOf(null, "A", "A"), afterRelink.map { it.supersetGroupId })
+    }
+
+    @Test
+    fun `corrupt backup import rolls back atomically preserving existing data and photos`() = runBlocking {
+        repository.ensureSeeded()
+        db.userProfileDao().upsert(UserProfileEntity(name = "Hamza", hasCompletedOnboarding = true))
+        val baselineExercisesCount = db.exerciseDao().getAllOnce().size
+        val baselinePlansCount = db.workoutPlanDao().getPlansOnce().size
+        assertTrue(baselineExercisesCount > 0)
+        assertTrue(baselinePlansCount > 0)
+
+        val photosDir = File(context.filesDir, "progress_photos").apply { mkdirs() }
+        val keepPhoto = File(photosDir, "keep_on_failure.jpg").apply { writeText("photo-bytes") }
+        try {
+            val backupManager = BackupManager(context, db)
+            val corruptJson = """
+                {
+                  "app": "Kinetiq",
+                  "schemaVersion": 4,
+                  "trainingPlans": [{"id": 99, "name": "Temp"}],
+                  "workoutRoutines": [{"id": 99, "planId": 99}]
+                }
+            """.trimIndent()
+
+            var thrown = false
+            try {
+                backupManager.importFromJson(corruptJson)
+            } catch (_: Exception) {
+                thrown = true
+            }
+            assertTrue(thrown)
+            assertEquals("Hamza", db.userProfileDao().getProfileOnce()?.name)
+            assertEquals(baselineExercisesCount, db.exerciseDao().getAllOnce().size)
+            assertEquals(baselinePlansCount, db.workoutPlanDao().getPlansOnce().size)
+            assertTrue(keepPhoto.exists())
+        } finally {
+            keepPhoto.delete()
+        }
+    }
+
+    @Test
+    fun `deleteBodyProgress and valid backup import clean up orphaned progress photos cleanly`() = runBlocking {
+        repository.ensureSeeded()
+        val photosDir = File(context.filesDir, "progress_photos").apply { mkdirs() }
+        val sharedPhoto = File(photosDir, "shared_checkin.jpg").apply { writeText("shared") }
+        val orphanPhoto = File(photosDir, "orphan_checkin.jpg").apply { writeText("orphan") }
+        val backupManager = BackupManager(context, db)
+        try {
+            val sharedId1 = db.bodyProgressDao().insert(
+                BodyProgressEntity(dateIso = "2026-12-01", weightKg = 80.0, photoPath = sharedPhoto.absolutePath)
+            )
+            db.bodyProgressDao().insert(
+                BodyProgressEntity(dateIso = "2026-12-02", weightKg = 79.8, photoPath = sharedPhoto.absolutePath)
+            )
+            val orphanId = db.bodyProgressDao().insert(
+                BodyProgressEntity(dateIso = "2026-12-03", weightKg = 79.5, photoPath = orphanPhoto.absolutePath)
+            )
+
+            // Deleting one shared check-in keeps the photo referenced by the second check-in
+            val removedSharedPath = repository.deleteBodyProgress(sharedId1)
+            backupManager.deleteLocalPhotoIfUnused(removedSharedPath)
+            assertTrue(sharedPhoto.exists())
+
+            // Deleting the sole check-in removes its unreferenced photo file from disk
+            val removedOrphanPath = repository.deleteBodyProgress(orphanId)
+            backupManager.deleteLocalPhotoIfUnused(removedOrphanPath)
+            assertFalse(orphanPhoto.exists())
+
+            // Valid backup restore wipes local photo cache after successful import
+            val validJson = backupManager.exportToJson()
+            backupManager.importFromJson(validJson)
+            assertFalse(sharedPhoto.exists())
+        } finally {
+            backupManager.deleteAllLocalPhotos()
+        }
+    }
+
+    @Test
+    fun `column level set updates preserve weight reps rpe and set type independently`() = runBlocking {
+        repository.ensureSeeded()
+        val firstRoutine = db.workoutPlanDao().getAllRoutinesOnce().first()
+        val sessionId = repository.startWorkoutFromRoutine(firstRoutine.id)!!
+        val firstExercise = db.workoutSessionDao().getSessionExercisesOnce(sessionId).first()
+        val initialSet = db.workoutSessionDao().getSetsForExerciseOnce(firstExercise.id).first()
+
+        repository.updateSetValues(initialSet.id, weightKg = 92.5, actualReps = 11)
+        repository.updateSetType(initialSet.id, SetType.DROP)
+        repository.updateSetRpe(initialSet.id, 9.0)
+        repository.updateSetCompletion(initialSet.id, isCompleted = true, completedAtMillis = 123456L)
+
+        val updated = db.workoutSessionDao().getSetsForExerciseOnce(firstExercise.id).first { it.id == initialSet.id }
+        assertEquals(92.5, updated.weightKg!!, 0.001)
+        assertEquals(11, updated.actualReps)
+        assertEquals(SetType.DROP.name, updated.setType)
+        assertEquals(9.0, updated.rpe!!, 0.001)
+        assertTrue(updated.isCompleted)
+        assertEquals(123456L, updated.completedAtMillis)
     }
 }

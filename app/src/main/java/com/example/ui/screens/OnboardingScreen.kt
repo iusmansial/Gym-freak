@@ -12,11 +12,12 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -80,6 +80,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.SeedData
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.ActivityLevel
@@ -101,21 +102,7 @@ import com.example.ui.theme.AlabasterCanvas
 import com.example.ui.theme.AlabasterElevated
 import com.example.ui.theme.AlabasterGreen
 import com.example.ui.theme.AlabasterSurface
-import com.example.ui.theme.ArcticMintAccent
-import com.example.ui.theme.ArcticMintCanvas
-import com.example.ui.theme.ArcticMintElevated
-import com.example.ui.theme.ArcticMintSurface
-import com.example.ui.theme.CarbonEmberAccent
-import com.example.ui.theme.CarbonEmberCanvas
-import com.example.ui.theme.CarbonEmberElevated
-import com.example.ui.theme.CarbonEmberGreen
-import com.example.ui.theme.CarbonEmberSurface
 import com.example.ui.theme.KinetiqThemeExtras
-import com.example.ui.theme.MidnightCobaltAccent
-import com.example.ui.theme.MidnightCobaltCanvas
-import com.example.ui.theme.MidnightCobaltElevated
-import com.example.ui.theme.MidnightCobaltGreen
-import com.example.ui.theme.MidnightCobaltSurface
 import com.example.ui.theme.NumericLargeStyle
 import com.example.ui.theme.NumericMediumStyle
 import com.example.ui.theme.NumericSmallStyle
@@ -148,42 +135,6 @@ private fun onboardingSwatchFor(mode: ThemeMode, systemDark: Boolean): Onboardin
         mode
     }
     return when (resolved) {
-        ThemeMode.OBSIDIAN_VOLT -> OnboardingSwatchPalette(
-            canvas = ObsidianVoltCanvas,
-            surface = ObsidianVoltSurface,
-            elevated = ObsidianVoltElevated,
-            accent = ObsidianVoltAccent,
-            onAccent = ObsidianVoltCanvas,
-            secondary = ObsidianVoltGreen,
-            ink = PrimaryInkDark
-        )
-        ThemeMode.CARBON_EMBER -> OnboardingSwatchPalette(
-            canvas = CarbonEmberCanvas,
-            surface = CarbonEmberSurface,
-            elevated = CarbonEmberElevated,
-            accent = CarbonEmberAccent,
-            onAccent = Color.White,
-            secondary = CarbonEmberGreen,
-            ink = PrimaryInkDark
-        )
-        ThemeMode.ARCTIC_MINT -> OnboardingSwatchPalette(
-            canvas = ArcticMintCanvas,
-            surface = ArcticMintSurface,
-            elevated = ArcticMintElevated,
-            accent = ArcticMintAccent,
-            onAccent = ArcticMintCanvas,
-            secondary = ArcticMintAccent,
-            ink = PrimaryInkDark
-        )
-        ThemeMode.MIDNIGHT_COBALT -> OnboardingSwatchPalette(
-            canvas = MidnightCobaltCanvas,
-            surface = MidnightCobaltSurface,
-            elevated = MidnightCobaltElevated,
-            accent = MidnightCobaltAccent,
-            onAccent = Color.White,
-            secondary = MidnightCobaltGreen,
-            ink = PrimaryInkDark
-        )
         ThemeMode.LIGHT -> OnboardingSwatchPalette(
             canvas = AlabasterCanvas,
             surface = AlabasterSurface,
@@ -193,7 +144,7 @@ private fun onboardingSwatchFor(mode: ThemeMode, systemDark: Boolean): Onboardin
             secondary = AlabasterGreen,
             ink = PrimaryInkLight
         )
-        ThemeMode.SYSTEM -> OnboardingSwatchPalette(
+        ThemeMode.OBSIDIAN_VOLT, ThemeMode.SYSTEM -> OnboardingSwatchPalette(
             canvas = ObsidianVoltCanvas,
             surface = ObsidianVoltSurface,
             elevated = ObsidianVoltElevated,
@@ -662,7 +613,7 @@ private fun OnboardingStepIdentity(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "step1_title", contentType = "step_header") {
@@ -776,22 +727,100 @@ private fun OnboardingStepIdentity(
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                LazyRow(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(
-                        items = ThemeMode.entries,
-                        key = { it.name },
-                        contentType = { "onboarding_theme_swatch" }
-                    ) { mode ->
+                    listOf(ThemeMode.OBSIDIAN_VOLT, ThemeMode.LIGHT).forEach { mode ->
                         val preview = remember(mode, systemDark) { onboardingSwatchFor(mode, systemDark) }
                         OnboardingThemeSwatchCard(
                             mode = mode,
                             palette = preview,
                             selected = selectedTheme == mode,
                             onClick = { onSelectTheme(mode) },
-                            modifier = Modifier.testTag("onboarding_theme_${mode.name.lowercase()}")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("onboarding_theme_${mode.name.lowercase()}")
                         )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                val systemSelected = selectedTheme == ThemeMode.SYSTEM
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clip(KinetiqSquircleMedium)
+                        .pressScaleClickable(scaleDown = 0.98f) { onSelectTheme(ThemeMode.SYSTEM) }
+                        .testTag("onboarding_theme_system"),
+                    shape = KinetiqSquircleMedium,
+                    color = if (systemSelected) extras.accentContainer else extras.cardSurfaceElevated,
+                    border = BorderStroke(
+                        width = if (systemSelected) 1.5.dp else 0.75.dp,
+                        color = if (systemSelected) extras.accent else extras.subtleBorder
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .size(width = 32.dp, height = 22.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .background(ObsidianVoltCanvas)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .background(AlabasterCanvas)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = ThemeMode.SYSTEM.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (systemSelected) extras.accent else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = ThemeMode.SYSTEM.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extras.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (systemSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(extras.accent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "System selected",
+                                    tint = extras.onAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -837,10 +866,12 @@ private fun OnboardingStepIdentity(
                         }
                         Column {
                             Text(
-                                text = "100% Offline • Read Privacy Policy",
+                                text = "100% Offline • Privacy Policy",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Zero accounts, zero cloud, zero trackers",
@@ -883,7 +914,7 @@ private fun OnboardingStepGoalAndExperience(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "step2_title", contentType = "step_header") {
@@ -1043,6 +1074,7 @@ private fun OnboardingStepGoalAndExperience(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnboardingStepBodyAndNutrition(
     unitSystem: UnitSystem,
@@ -1063,7 +1095,7 @@ private fun OnboardingStepBodyAndNutrition(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "step3_title", contentType = "step_header") {
@@ -1191,7 +1223,7 @@ private fun OnboardingStepBodyAndNutrition(
                     OutlinedTextField(
                         value = ageText,
                         onValueChange = onAgeChange,
-                        label = { Text("Age") },
+                        label = { Text("Age", maxLines = 1) },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -1201,7 +1233,7 @@ private fun OnboardingStepBodyAndNutrition(
                     OutlinedTextField(
                         value = heightText,
                         onValueChange = onHeightChange,
-                        label = { Text("Height (${unitSystem.lengthUnit})") },
+                        label = { Text("Ht (${unitSystem.lengthUnit})", maxLines = 1) },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -1211,7 +1243,7 @@ private fun OnboardingStepBodyAndNutrition(
                     OutlinedTextField(
                         value = weightText,
                         onValueChange = onWeightChange,
-                        label = { Text("Weight (${unitSystem.weightUnit})") },
+                        label = { Text("Wt (${unitSystem.weightUnit})", maxLines = 1) },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -1227,17 +1259,16 @@ private fun OnboardingStepBodyAndNutrition(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ActivityLevel.entries.forEach { level ->
                         val selected = selectedActivity == level
                         Surface(
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(44.dp)
                                 .clip(KinetiqSquircleSmall)
                                 .pressScaleClickable(scaleDown = 0.96f) { onSelectActivity(level) },
                             shape = KinetiqSquircleSmall,
@@ -1245,7 +1276,7 @@ private fun OnboardingStepBodyAndNutrition(
                             border = BorderStroke(0.75.dp, if (selected) extras.accent else extras.subtleBorder)
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 14.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -1263,6 +1294,7 @@ private fun OnboardingStepBodyAndNutrition(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnboardingStepProgramPreview(
     templates: List<SeedData.ProgramTemplate>,
@@ -1274,7 +1306,7 @@ private fun OnboardingStepProgramPreview(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "step4_title", contentType = "step_header") {
@@ -1349,7 +1381,10 @@ private fun OnboardingStepProgramPreview(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ProgramBadgeChip(activeTemplate.level.label)
                     ProgramBadgeChip(activeTemplate.equipmentAccess.label)
                     ProgramBadgeChip(activeTemplate.targetGoal.label)
@@ -1530,7 +1565,6 @@ private fun OnboardingThemeSwatchCard(
     val extras = KinetiqThemeExtras.colors
     Surface(
         modifier = modifier
-            .width(138.dp)
             .defaultMinSize(minHeight = 108.dp)
             .clip(KinetiqSquircleMedium)
             .pressScaleClickable(scaleDown = 0.96f, onClick = onClick),
@@ -1620,7 +1654,7 @@ private fun OnboardingThemeSwatchCard(
                 )
                 Text(
                     text = mode.subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
                     color = palette.ink.copy(alpha = 0.65f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -1722,6 +1756,7 @@ private fun ProgramBadgeChip(text: String) {
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = extras.textMuted,
+            maxLines = 1,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
     }

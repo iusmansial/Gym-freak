@@ -106,6 +106,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.ExerciseCoachingGuide
 import com.example.data.local.ExerciseEntity
@@ -212,107 +213,130 @@ fun LiveWorkoutScreen(
     var formCoachTarget by remember { mutableStateOf<ExerciseEntity?>(null) }
     var rpePickerTarget by remember { mutableStateOf<Pair<WorkoutSetEntity, String>?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        // Top Focus Header
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                IconButton(
-                    onClick = onMinimize,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("live_workout_minimize_btn")
+            // Top Focus Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Minimize workout"
-                    )
-                }
-                Column {
-                    Text(
-                        text = session.routineName,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveElapsedClockText(
-                            elapsedSecondsFlow = elapsedSecondsFlow,
-                            fallbackSeconds = elapsedSeconds,
-                            isPaused = isPaused
+                    IconButton(
+                        onClick = onMinimize,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("live_workout_minimize_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Minimize workout",
+                            tint = MaterialTheme.colorScheme.onBackground
                         )
+                    }
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isPaused) " • PAUSED" else " • $completedSets/$totalSets sets",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = session.routineName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            LiveElapsedClockText(
+                                elapsedSecondsFlow = elapsedSecondsFlow,
+                                fallbackSeconds = elapsedSeconds,
+                                isPaused = isPaused
+                            )
+                            Text(
+                                text = if (isPaused) "• PAUSED" else "• $completedSets/$totalSets sets",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    letterSpacing = (-0.2).sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val firstWeighted = allSets.firstOrNull { (it.weightKg ?: 0.0) > 0.0 }?.weightKg ?: 60.0
+                            plateCalcTarget = firstWeighted to null
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("live_plate_calc_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Calculate,
+                            contentDescription = "Open plate calculator",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    LiveRestTimerIconButton(
+                        restTimerFlow = restTimerFlow,
+                        fallbackTimer = restTimer,
+                        onClick = { showRestPresetsSheet = true }
+                    )
+                    IconButton(
+                        onClick = onTogglePause,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("live_pause_resume_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = if (isPaused) "Resume" else "Pause",
+                            tint = if (isPaused) extras.accent else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showFinishDialog = true
+                        },
+                        shape = KinetiqSquircleSmall,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = extras.accent,
+                            contentColor = extras.onAccent
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 42.dp)
+                            .testTag("live_finish_btn")
+                    ) {
+                        Text("Finish", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = {
-                        val firstWeighted = allSets.firstOrNull { (it.weightKg ?: 0.0) > 0.0 }?.weightKg ?: 60.0
-                        plateCalcTarget = firstWeighted to null
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("live_plate_calc_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Calculate,
-                        contentDescription = "Open plate calculator",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                LiveRestTimerIconButton(
-                    restTimerFlow = restTimerFlow,
-                    fallbackTimer = restTimer,
-                    onClick = { showRestPresetsSheet = true }
-                )
-                IconButton(
-                    onClick = onTogglePause,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("live_pause_resume_btn")
-                ) {
-                    Icon(
-                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = if (isPaused) "Resume" else "Pause",
-                        tint = if (isPaused) extras.accent else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showFinishDialog = true
-                    },
-                    shape = KinetiqSquircleSmall,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = extras.accent,
-                        contentColor = extras.onAccent
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("live_finish_btn")
-                ) {
-                    Text("Finish", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
 
         // Linear progress indicator
         LinearProgressIndicator(
@@ -510,53 +534,22 @@ fun LiveWorkoutScreen(
     }
 
     if (showFinishDialog) {
-        var sessionNotes by remember { mutableStateOf(session.notes) }
-        AlertDialog(
-            onDismissRequest = { showFinishDialog = false },
-            containerColor = extras.cardSurfaceElevated,
-            shape = KinetiqSquircleLarge,
-            title = { Text("Finish Workout?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "$completedSets of $totalSets sets completed in ${formatElapsed(elapsedSeconds)}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = sessionNotes,
-                        onValueChange = { sessionNotes = it },
-                        label = { Text("Session notes (optional)") },
-                        maxLines = 3,
-                        shape = KinetiqSquircleSmall,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        FinishWorkoutDialog(
+            completedSets = completedSets,
+            totalSets = totalSets,
+            initialNotes = session.notes,
+            elapsedSecondsFlow = elapsedSecondsFlow,
+            fallbackElapsedSeconds = elapsedSeconds,
+            onConfirm = { notes ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                showFinishDialog = false
+                onFinishWorkout(notes)
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showFinishDialog = false
-                        onFinishWorkout(sessionNotes)
-                    },
-                    shape = KinetiqSquircleSmall,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = extras.accent,
-                        contentColor = extras.onAccent
-                    )
-                ) {
-                    Text("Complete & Save", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showFinishDialog = false }) { Text("Keep Training") }
-            }
+            onDismiss = { showFinishDialog = false }
         )
     }
 
-    if (notesTarget != null) {
-        val target = notesTarget!!
+    notesTarget?.let { target ->
         var noteText by remember(target.id) { mutableStateOf(target.notes) }
         AlertDialog(
             onDismissRequest = { notesTarget = null },
@@ -661,8 +654,7 @@ fun LiveWorkoutScreen(
         }
     }
 
-    if (plateCalcTarget != null) {
-        val (seedWeightKg, applyCallback) = plateCalcTarget!!
+    plateCalcTarget?.let { (seedWeightKg, applyCallback) ->
         BarbellPlateCalculatorSheet(
             initialWeightKg = seedWeightKg,
             unitSystem = unitSystem,
@@ -671,15 +663,14 @@ fun LiveWorkoutScreen(
         )
     }
 
-    if (formCoachTarget != null) {
+    formCoachTarget?.let { exercise ->
         FormCoachModalSheet(
-            exercise = formCoachTarget!!,
+            exercise = exercise,
             onDismiss = { formCoachTarget = null }
         )
     }
 
-    if (rpePickerTarget != null) {
-        val (targetSet, exName) = rpePickerTarget!!
+    rpePickerTarget?.let { (targetSet, exName) ->
         RpePickerSheet(
             exerciseName = exName,
             setNumber = targetSet.setNumber,
@@ -691,6 +682,65 @@ fun LiveWorkoutScreen(
             onDismiss = { rpePickerTarget = null }
         )
     }
+    }
+}
+
+@Composable
+private fun FinishWorkoutDialog(
+    completedSets: Int,
+    totalSets: Int,
+    initialNotes: String,
+    elapsedSecondsFlow: StateFlow<Long>?,
+    fallbackElapsedSeconds: Long,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val extras = KinetiqThemeExtras.colors
+    var sessionNotes by remember { mutableStateOf(initialNotes) }
+    val liveElapsed = if (elapsedSecondsFlow != null) {
+        elapsedSecondsFlow.collectAsStateWithLifecycle().value
+    } else {
+        fallbackElapsedSeconds
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = extras.cardSurfaceElevated,
+        shape = KinetiqSquircleLarge,
+        title = { Text("Finish Workout?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "$completedSets of $totalSets sets completed in ${formatElapsed(liveElapsed)}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = sessionNotes,
+                    onValueChange = { sessionNotes = it },
+                    label = { Text("Session notes (optional)") },
+                    maxLines = 3,
+                    shape = KinetiqSquircleSmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(sessionNotes) },
+                shape = KinetiqSquircleSmall,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extras.accent,
+                    contentColor = extras.onAccent
+                )
+            ) {
+                Text("Save Workout", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Keep Going", maxLines = 1, softWrap = false) }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -873,13 +923,14 @@ private fun LiveRestTimerIconButton(
     IconButton(
         onClick = onClick,
         modifier = Modifier
-            .size(48.dp)
+            .size(38.dp)
             .testTag("live_rest_timer_btn")
     ) {
         Icon(
             imageVector = KinetiqIcons.RestTimer,
             contentDescription = "Open rest timer",
-            tint = if (timer.isActive) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant
+            tint = if (timer.isActive) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -1097,9 +1148,9 @@ private fun LiveExerciseCard(
         val targetReps = sets.firstOrNull()?.targetReps ?: 10
         val topWeight = sets.mapNotNull { it.weightKg }.maxOrNull()
         if (!sessionExercise.isBodyweight && topWeight != null && topWeight > 0.0) {
-            "${sets.size} × $targetReps • ${UnitConverter.formatWeight(topWeight, unitSystem)}"
+            "${sets.size}\u00A0×\u00A0$targetReps • ${UnitConverter.formatWeight(topWeight, unitSystem)}"
         } else {
-            "${sets.size} × $targetReps"
+            "${sets.size}\u00A0×\u00A0$targetReps"
         }
     }
 
@@ -1157,123 +1208,35 @@ private fun LiveExerciseCard(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         MuscleCategoryThumbnail(
                             muscleGroup = sessionExercise.muscleEnum(),
-                            size = 42.dp,
-                            cornerRadius = 12.dp,
+                            size = 40.dp,
+                            cornerRadius = 11.dp,
                             isCompleted = allDone
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (supersetGroup != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = supersetColor.copy(alpha = 0.18f),
-                                        border = BorderStroke(0.5.dp, supersetColor.copy(alpha = 0.55f))
-                                    ) {
-                                        Text(
-                                            text = "SS $supersetGroup",
-                                            style = NumericSmallStyle,
-                                            color = supersetColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = sessionExercise.exerciseName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    textDecoration = if (sessionExercise.isSkipped) TextDecoration.LineThrough else TextDecoration.None,
-                                    color = if (sessionExercise.isSkipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (sessionExercise.isSkipped) {
-                                        "Skipped"
-                                    } else {
-                                        "${sets.count { it.isCompleted }}/${sets.size} done • $summaryText"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (allDone) extras.success else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (previousPerformance != null || overloadHint != null) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (supersetGroup != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = supersetColor.copy(alpha = 0.18f),
+                                    border = BorderStroke(0.5.dp, supersetColor.copy(alpha = 0.55f))
                                 ) {
-                                    if (previousPerformance != null) {
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(KinetiqSquircleSmall)
-                                                .then(
-                                                    if (hasUncompleted) {
-                                                        Modifier.pressScaleClickable(scaleDown = 0.96f) {
-                                                            val prevKg = parsedPrev.weightHint?.toDoubleOrNull()?.let {
-                                                                UnitConverter.toKg(it, unitSystem)
-                                                            }
-                                                            val prevReps = parsedPrev.repsHint?.toIntOrNull()
-                                                            onApplyPreviousToUncompleted(prevKg, prevReps)
-                                                        }
-                                                    } else Modifier
-                                                ),
-                                            shape = KinetiqSquircleSmall,
-                                            color = if (hasUncompleted) extras.accentContainer else extras.cardSurfaceElevated,
-                                            border = BorderStroke(
-                                                0.5.dp,
-                                                if (hasUncompleted) extras.accent.copy(alpha = 0.35f) else extras.subtleBorder
-                                            )
-                                        ) {
-                                            Text(
-                                                text = if (hasUncompleted) "Fill Prev: $previousPerformance" else "Prev: $previousPerformance",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (hasUncompleted) extras.accent else extras.textTertiary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                    if (overloadHint != null && hasUncompleted) {
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(KinetiqSquircleSmall)
-                                                .pressScaleClickable(scaleDown = 0.96f) {
-                                                    onApplyOverloadHint(overloadHint)
-                                                }
-                                                .testTag("overload_chip_${sessionExercise.id}"),
-                                            shape = KinetiqSquircleSmall,
-                                            color = extras.successContainer,
-                                            border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.5f))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.TrendingUp,
-                                                    contentDescription = "Progressive overload suggestion",
-                                                    tint = extras.success,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = overloadHint.chipLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = extras.success,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
-                                    }
+                                    Text(
+                                        text = "SS $supersetGroup",
+                                        style = NumericSmallStyle,
+                                        color = supersetColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
+                                Spacer(modifier = Modifier.height(3.dp))
                             }
+                            Text(
+                                text = sessionExercise.exerciseName,
+                                style = MaterialTheme.typography.titleMedium,
+                                textDecoration = if (sessionExercise.isSkipped) TextDecoration.LineThrough else TextDecoration.None,
+                                color = if (sessionExercise.isSkipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -1281,31 +1244,31 @@ private fun LiveExerciseCard(
                         if (!sessionExercise.isBodyweight && !sessionExercise.isSkipped) {
                             IconButton(
                                 onClick = onOpenPlateCalc,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Calculate,
                                     contentDescription = "Plate calculator",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
                         IconButton(
                             onClick = onOpenFormCoach,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,
                                 contentDescription = "Form coach",
                                 tint = extras.accent,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         Box {
                             IconButton(
                                 onClick = { menuExpanded = true },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(Icons.Rounded.MoreVert, contentDescription = "Exercise options")
                             }
@@ -1362,6 +1325,89 @@ private fun LiveExerciseCard(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (sessionExercise.isSkipped) {
+                        "Skipped"
+                    } else {
+                        "${sets.count { it.isCompleted }}/${sets.size} done • $summaryText"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (allDone) extras.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (previousPerformance != null || overloadHint != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (previousPerformance != null) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(KinetiqSquircleSmall)
+                                    .then(
+                                        if (hasUncompleted) {
+                                            Modifier.pressScaleClickable(scaleDown = 0.96f) {
+                                                val prevKg = parsedPrev.weightHint?.toDoubleOrNull()?.let {
+                                                    UnitConverter.toKg(it, unitSystem)
+                                                }
+                                                val prevReps = parsedPrev.repsHint?.toIntOrNull()
+                                                onApplyPreviousToUncompleted(prevKg, prevReps)
+                                            }
+                                        } else Modifier
+                                    ),
+                                shape = KinetiqSquircleSmall,
+                                color = if (hasUncompleted) extras.accentContainer else extras.cardSurfaceElevated,
+                                border = BorderStroke(
+                                    0.5.dp,
+                                    if (hasUncompleted) extras.accent.copy(alpha = 0.35f) else extras.subtleBorder
+                                )
+                            ) {
+                                Text(
+                                    text = if (hasUncompleted) "Fill Prev: $previousPerformance" else "Prev: $previousPerformance",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasUncompleted) extras.accent else extras.textTertiary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (overloadHint != null && hasUncompleted) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(KinetiqSquircleSmall)
+                                    .pressScaleClickable(scaleDown = 0.96f) {
+                                        onApplyOverloadHint(overloadHint)
+                                    }
+                                    .testTag("overload_chip_${sessionExercise.id}"),
+                                shape = KinetiqSquircleSmall,
+                                color = extras.successContainer,
+                                border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TrendingUp,
+                                        contentDescription = "Progressive overload suggestion",
+                                        tint = extras.success,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = overloadHint.chipLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extras.success,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (sessionExercise.notes.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -1373,57 +1419,53 @@ private fun LiveExerciseCard(
 
                 if (!sessionExercise.isSkipped) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    // Column headers
+                    val showDeleteSlot = sets.size > 1
+                    // Column headers aligned with LiveSetRow slots
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "SET",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(34.dp)
+                            modifier = Modifier.width(30.dp),
+                            textAlign = TextAlign.Center
                         )
-                        if (!sessionExercise.isBodyweight) {
-                            Text(
-                                unitSystem.weightUnit.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center
-                            )
-                        } else {
-                            Text(
-                                "TYPE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        Text(
+                            if (!sessionExercise.isBodyweight) unitSystem.weightUnit.uppercase() else "TYPE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1.25f),
+                            textAlign = TextAlign.Center
+                        )
                         Text(
                             "REPS",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.95f),
                             textAlign = TextAlign.Center
                         )
                         Text(
                             "RPE",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(46.dp),
+                            modifier = Modifier.width(40.dp),
                             textAlign = TextAlign.Center
                         )
                         Text(
                             "DONE",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(56.dp),
+                            modifier = Modifier.width(46.dp),
                             textAlign = TextAlign.Center
                         )
+                        if (showDeleteSlot) {
+                            Spacer(modifier = Modifier.width(28.dp))
+                        }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1436,6 +1478,7 @@ private fun LiveExerciseCard(
                                 repsGhostPlaceholder = parsedPrev.repsHint ?: "${set.targetReps}",
                                 priorBest1Rm = priorBest1Rm,
                                 canDelete = sets.size > 1,
+                                reserveDeleteSlot = showDeleteSlot,
                                 onToggle = { onToggleSet(set) },
                                 onCycleSetType = {
                                     val next = when (set.setTypeEnum()) {
@@ -1534,6 +1577,7 @@ private fun LiveSetRow(
     repsGhostPlaceholder: String,
     priorBest1Rm: Double?,
     canDelete: Boolean,
+    reserveDeleteSlot: Boolean,
     onToggle: () -> Unit,
     onCycleSetType: () -> Unit,
     onOpenRpePicker: () -> Unit,
@@ -1601,9 +1645,9 @@ private fun LiveSetRow(
                 if (set.isCompleted) extras.success.copy(alpha = 0.4f) else extras.subtleBorder,
                 KinetiqSquircleMedium
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         val badgeLabel = when (setType) {
             SetType.WORKING -> "${set.setNumber}"
@@ -1627,7 +1671,7 @@ private fun LiveSetRow(
         }
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(badgeBg)
                 .border(0.5.dp, extras.subtleBorder, CircleShape)
@@ -1653,7 +1697,7 @@ private fun LiveSetRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = extras.accent,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
         }
@@ -1673,12 +1717,12 @@ private fun LiveSetRow(
                 onFocusChanged = { weightFocused = it },
                 placeholder = weightGhostPlaceholder,
                 isDecimal = true,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.25f)
             )
         } else {
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.25f)
                     .height(44.dp)
                     .clip(KinetiqSquircleSmall)
                     .background(extras.cardSurface)
@@ -1709,7 +1753,7 @@ private fun LiveSetRow(
             onFocusChanged = { repsFocused = it },
             placeholder = repsGhostPlaceholder,
             isDecimal = false,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(0.95f)
         )
 
         // Compact RPE pill button
@@ -1722,7 +1766,7 @@ private fun LiveSetRow(
         }
         Box(
             modifier = Modifier
-                .width(44.dp)
+                .width(40.dp)
                 .heightIn(min = 44.dp)
                 .clip(KinetiqSquircleSmall)
                 .background(if (rpeVal != null) rpeTint.copy(alpha = 0.16f) else extras.cardSurface)
@@ -1746,8 +1790,8 @@ private fun LiveSetRow(
 
         Box(
             modifier = Modifier
-                .width(52.dp)
-                .heightIn(min = 48.dp)
+                .width(46.dp)
+                .heightIn(min = 46.dp)
                 .scale(checkScale)
                 .clip(KinetiqSquircleSmall)
                 .background(if (set.isCompleted) extras.success else extras.cardSurface)
@@ -1764,21 +1808,25 @@ private fun LiveSetRow(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = "Mark set completed",
                 tint = if (set.isCompleted) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
 
-        if (canDelete && !set.isCompleted) {
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Delete set",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
+        if (reserveDeleteSlot) {
+            if (canDelete && !set.isCompleted) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Delete set",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(28.dp))
             }
         }
     }
@@ -1800,13 +1848,13 @@ private fun CompactNumberInput(
             .clip(KinetiqSquircleSmall)
             .background(extras.cardSurface)
             .border(0.5.dp, extras.subtleBorder, KinetiqSquircleSmall)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         if (value.isEmpty()) {
             Text(
                 text = placeholder,
-                style = NumericMediumStyle,
+                style = NumericMediumStyle.copy(fontSize = 15.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                 maxLines = 1
             )
@@ -1832,6 +1880,7 @@ private fun CompactNumberInput(
             },
             singleLine = true,
             textStyle = NumericMediumStyle.copy(
+                fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             ),

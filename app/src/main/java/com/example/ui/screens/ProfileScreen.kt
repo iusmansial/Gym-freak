@@ -10,10 +10,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,8 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,23 +31,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,15 +63,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.ActivityLevel
 import com.example.data.model.EquipmentAccess
@@ -76,6 +81,7 @@ import com.example.data.model.FitnessGoal
 import com.example.data.model.ThemeMode
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
+import com.example.data.repository.FitnessRepository
 import com.example.data.repository.MacroEstimate
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.KinetiqCard
@@ -90,21 +96,7 @@ import com.example.ui.theme.AlabasterCanvas
 import com.example.ui.theme.AlabasterElevated
 import com.example.ui.theme.AlabasterGreen
 import com.example.ui.theme.AlabasterSurface
-import com.example.ui.theme.ArcticMintAccent
-import com.example.ui.theme.ArcticMintCanvas
-import com.example.ui.theme.ArcticMintElevated
-import com.example.ui.theme.ArcticMintSurface
-import com.example.ui.theme.CarbonEmberAccent
-import com.example.ui.theme.CarbonEmberCanvas
-import com.example.ui.theme.CarbonEmberElevated
-import com.example.ui.theme.CarbonEmberGreen
-import com.example.ui.theme.CarbonEmberSurface
 import com.example.ui.theme.KinetiqThemeExtras
-import com.example.ui.theme.MidnightCobaltAccent
-import com.example.ui.theme.MidnightCobaltCanvas
-import com.example.ui.theme.MidnightCobaltElevated
-import com.example.ui.theme.MidnightCobaltGreen
-import com.example.ui.theme.MidnightCobaltSurface
 import com.example.ui.theme.NumericLargeStyle
 import com.example.ui.theme.NumericMediumStyle
 import com.example.ui.theme.NumericSmallStyle
@@ -136,38 +128,6 @@ private fun swatchPreviewFor(mode: ThemeMode, systemDark: Boolean): ThemeSwatchP
         mode
     }
     return when (resolved) {
-        ThemeMode.OBSIDIAN_VOLT -> ThemeSwatchPreview(
-            canvas = ObsidianVoltCanvas,
-            surface = ObsidianVoltSurface,
-            elevated = ObsidianVoltElevated,
-            accent = ObsidianVoltAccent,
-            secondary = ObsidianVoltGreen,
-            ink = PrimaryInkDark
-        )
-        ThemeMode.CARBON_EMBER -> ThemeSwatchPreview(
-            canvas = CarbonEmberCanvas,
-            surface = CarbonEmberSurface,
-            elevated = CarbonEmberElevated,
-            accent = CarbonEmberAccent,
-            secondary = CarbonEmberGreen,
-            ink = PrimaryInkDark
-        )
-        ThemeMode.ARCTIC_MINT -> ThemeSwatchPreview(
-            canvas = ArcticMintCanvas,
-            surface = ArcticMintSurface,
-            elevated = ArcticMintElevated,
-            accent = ArcticMintAccent,
-            secondary = ArcticMintAccent,
-            ink = PrimaryInkDark
-        )
-        ThemeMode.MIDNIGHT_COBALT -> ThemeSwatchPreview(
-            canvas = MidnightCobaltCanvas,
-            surface = MidnightCobaltSurface,
-            elevated = MidnightCobaltElevated,
-            accent = MidnightCobaltAccent,
-            secondary = MidnightCobaltGreen,
-            ink = PrimaryInkDark
-        )
         ThemeMode.LIGHT -> ThemeSwatchPreview(
             canvas = AlabasterCanvas,
             surface = AlabasterSurface,
@@ -176,7 +136,7 @@ private fun swatchPreviewFor(mode: ThemeMode, systemDark: Boolean): ThemeSwatchP
             secondary = AlabasterGreen,
             ink = PrimaryInkLight
         )
-        ThemeMode.SYSTEM -> ThemeSwatchPreview(
+        ThemeMode.OBSIDIAN_VOLT, ThemeMode.SYSTEM -> ThemeSwatchPreview(
             canvas = ObsidianVoltCanvas,
             surface = ObsidianVoltSurface,
             elevated = ObsidianVoltElevated,
@@ -187,19 +147,15 @@ private fun swatchPreviewFor(mode: ThemeMode, systemDark: Boolean): ThemeSwatchP
     }
 }
 
-private fun calculateBmrTdeeEstimate(profile: UserProfileEntity): MacroEstimate {
-    val bmr = (10.0 * profile.currentWeightKg) +
-        (6.25 * profile.heightCm) -
-        (5.0 * profile.age) +
-        if (profile.isMale) 5.0 else -161.0
-    val tdee = bmr * profile.activityEnum().multiplier
-    val calories = (tdee + profile.goalEnum().calorieDelta).coerceIn(1300.0, 5000.0).roundToInt()
-    val proteinG = (profile.currentWeightKg * 2.0).roundToInt().coerceIn(70, 300)
-    val fatG = ((calories * 0.27) / 9.0).roundToInt().coerceIn(40, 150)
-    val remainingCalories = (calories - (proteinG * 4) - (fatG * 9)).coerceAtLeast(120)
-    val carbsG = (remainingCalories / 4.0).roundToInt()
-    return MacroEstimate(calories, proteinG, carbsG, fatG)
-}
+private fun calculateBmrTdeeEstimate(profile: UserProfileEntity): MacroEstimate =
+    FitnessRepository.calculateRecommendedTargets(
+        age = profile.age,
+        isMale = profile.isMale,
+        heightCm = profile.heightCm,
+        weightKg = profile.currentWeightKg,
+        activityLevel = profile.activityEnum(),
+        goal = profile.goalEnum()
+    )
 
 @Composable
 fun ProfileScreen(
@@ -211,7 +167,8 @@ fun ProfileScreen(
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onResetData: () -> Unit,
-    onReopenOnboarding: () -> Unit = {}
+    onReopenOnboarding: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {}
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
@@ -251,11 +208,50 @@ fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "profile_header", contentType = "profile_header") {
-            Text(
-                text = "Profile & Settings",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Profile & Settings",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Training identity, preferences & local backup",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.textMuted
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = extras.successContainer,
+                    border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = null,
+                            tint = extras.success,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extras.success,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
 
         // Athlete Identity Card
@@ -266,90 +262,154 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Surface(
-                            modifier = Modifier.size(54.dp),
+                            modifier = Modifier.size(56.dp),
                             shape = CircleShape,
                             color = extras.accentContainer,
-                            border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.35f))
+                            border = BorderStroke(1.dp, extras.accent.copy(alpha = 0.42f))
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = profile.name.take(2).uppercase(),
                                     style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
                                     color = extras.accent
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
-                            Text(profile.name, style = MaterialTheme.typography.headlineSmall)
                             Text(
-                                "${profile.goalEnum().label} • $totalWorkouts sessions",
+                                text = profile.name,
+                                style = MaterialTheme.typography.headlineSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${profile.goalEnum().label} • $totalWorkouts sessions",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = extras.textMuted
+                                color = extras.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    TextButton(
-                        onClick = { showEditProfileDialog = true },
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("profile_edit_btn")
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(CircleShape)
+                            .pressScaleClickable { showEditProfileDialog = true }
+                            .testTag("profile_edit_btn"),
+                        shape = CircleShape,
+                        color = extras.cardSurfaceElevated,
+                        border = BorderStroke(0.5.dp, extras.subtleBorder)
                     ) {
-                        Text("Edit", color = extras.accent, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit profile",
+                                tint = extras.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Edit",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = extras.accent
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    ProfileMetric("AGE", "${profile.age} yrs")
-                    ProfileMetric("HEIGHT", UnitConverter.formatLength(profile.heightCm, unitSystem))
-                    ProfileMetric("WEIGHT", UnitConverter.formatWeight(profile.currentWeightKg, unitSystem))
-                    ProfileMetric("ACTIVITY", profile.activityEnum().label.split(" ").first())
+                val activityLabel = when (profile.activityEnum()) {
+                    ActivityLevel.SEDENTARY -> "Sedentary"
+                    ActivityLevel.LIGHT -> "Lightly Active"
+                    ActivityLevel.MODERATE -> "Moderate"
+                    ActivityLevel.ACTIVE -> "Very Active"
+                    ActivityLevel.ATHLETE -> "Athlete"
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ProfileStatBox("AGE", "${profile.age} yrs", Modifier.weight(1f))
+                        ProfileStatBox("HEIGHT", UnitConverter.formatLength(profile.heightCm, unitSystem), Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ProfileStatBox("WEIGHT", UnitConverter.formatWeight(profile.currentWeightKg, unitSystem), Modifier.weight(1f))
+                        ProfileStatBox("ACTIVITY", activityLabel, Modifier.weight(1f))
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
+                        modifier = Modifier.weight(1f),
                         shape = KinetiqSquircleSmall,
-                        color = extras.cardSurfaceElevated,
-                        border = BorderStroke(0.5.dp, extras.subtleBorder)
+                        color = extras.accentContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.25f))
                     ) {
-                        Text(
-                            text = profile.experienceEnum().label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = extras.accent,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("LEVEL", style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
+                            Text(
+                                text = profile.experienceEnum().label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = extras.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Surface(
+                        modifier = Modifier.weight(1f),
                         shape = KinetiqSquircleSmall,
                         color = extras.cardSurfaceElevated,
                         border = BorderStroke(0.5.dp, extras.subtleBorder)
                     ) {
-                        Text(
-                            text = profile.equipmentAccessEnum().label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("SETUP", style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
+                            Text(
+                                text = profile.equipmentAccessEnum().label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Editable Daily Calorie & Macro Goals Card
+        // Daily Calorie & Macro Goals Card
         item(key = "profile_goals", contentType = "profile_goals") {
             SectionHeader(
-                title = "Daily Calorie & Macro Goals",
-                subtitle = "Offline targets used across Home & Nutrition"
+                title = "Daily Targets",
+                subtitle = "Used across Home telemetry & Nutrition logs"
             )
             Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
@@ -360,7 +420,7 @@ fun ProfileScreen(
                 ) {
                     Column {
                         Text(
-                            text = "DAILY TARGET",
+                            text = "DAILY ENERGY",
                             style = MaterialTheme.typography.labelMedium,
                             color = extras.calories
                         )
@@ -371,22 +431,63 @@ fun ProfileScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "HYDRATION",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = extras.hydration
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = UnitConverter.formatWater(profile.waterTargetMl, unitSystem),
-                            style = NumericMediumStyle,
-                            color = extras.hydration
-                        )
+                    Surface(
+                        shape = KinetiqSquircleSmall,
+                        color = extras.hydrationContainer,
+                        border = BorderStroke(0.5.dp, extras.hydration.copy(alpha = 0.25f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = "HYDRATION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.hydration
+                            )
+                            Text(
+                                text = UnitConverter.formatWater(profile.waterTargetMl, unitSystem),
+                                style = NumericMediumStyle,
+                                color = extras.hydration
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                val proteinKcal = (profile.proteinTargetG * 4).coerceAtLeast(1)
+                val carbsKcal = (profile.carbsTargetG * 4).coerceAtLeast(1)
+                val fatKcal = (profile.fatTargetG * 9).coerceAtLeast(1)
+                val totalMacroKcal = (proteinKcal + carbsKcal + fatKcal).toFloat().coerceAtLeast(1f)
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight((proteinKcal / totalMacroKcal).coerceAtLeast(0.05f))
+                            .fillMaxHeight()
+                            .background(extras.protein, CircleShape)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight((carbsKcal / totalMacroKcal).coerceAtLeast(0.05f))
+                            .fillMaxHeight()
+                            .background(extras.carbs, CircleShape)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight((fatKcal / totalMacroKcal).coerceAtLeast(0.05f))
+                            .fillMaxHeight()
+                            .background(extras.fat, CircleShape)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -462,11 +563,11 @@ fun ProfileScreen(
             }
         }
 
-        // Pinterest-Style Visual Theme Gallery & Units
+        // Studio Appearance
         item(key = "profile_appearance", contentType = "profile_appearance") {
             SectionHeader(
-                title = "Appearance & Units",
-                subtitle = "Curated studio palettes"
+                title = "Appearance",
+                subtitle = "Studio palette & system integration"
             )
             Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
@@ -484,14 +585,13 @@ fun ProfileScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LazyRow(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(
-                        items = ThemeMode.entries,
-                        key = { it.name },
-                        contentType = { "theme_swatch" }
-                    ) { mode ->
+                    listOf(ThemeMode.OBSIDIAN_VOLT, ThemeMode.LIGHT).forEach { mode ->
                         val selected = activeTheme == mode
                         val preview = remember(mode, systemDark) { swatchPreviewFor(mode, systemDark) }
                         ThemeSwatchCard(
@@ -502,52 +602,178 @@ fun ProfileScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSetThemeMode(mode)
                             },
-                            modifier = Modifier.testTag("theme_${mode.name.lowercase()}")
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("theme_${mode.name.lowercase()}")
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Preferred Units", style = MaterialTheme.typography.titleSmall)
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+                val systemSelected = activeTheme == ThemeMode.SYSTEM
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clip(KinetiqSquircleMedium)
+                        .pressScaleClickable(scaleDown = 0.98f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSetThemeMode(ThemeMode.SYSTEM)
+                        }
+                        .testTag("theme_system"),
+                    shape = KinetiqSquircleMedium,
+                    color = if (systemSelected) extras.accentContainer else extras.cardSurfaceElevated,
+                    border = BorderStroke(
+                        width = if (systemSelected) 1.5.dp else 0.75.dp,
+                        color = if (systemSelected) extras.accent else extras.subtleBorder
+                    )
                 ) {
-                    UnitSystem.entries.forEach { sys ->
-                        val selected = unitSystem == sys
-                        SelectableOptionTile(
-                            label = if (sys == UnitSystem.METRIC) "Metric (kg / cm)" else "Imperial (lb / in)",
-                            selected = selected,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSetUnitSystem(sys)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("unit_${sys.name.lowercase()}")
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .size(width = 34.dp, height = 24.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .background(ObsidianVoltCanvas)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .background(AlabasterCanvas)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = ThemeMode.SYSTEM.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (systemSelected) extras.accent else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = ThemeMode.SYSTEM.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extras.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (systemSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(extras.accent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "System selected",
+                                    tint = extras.onAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Workout & Rest Timer Preferences
+        // Units & Training Preferences (Grouped Card)
         item(key = "profile_workout_prefs", contentType = "profile_workout_prefs") {
-            SectionHeader(title = "Workout & Timer Preferences")
+            SectionHeader(
+                title = "Units & Training",
+                subtitle = "Measurements, rest countdown & feedback"
+            )
             Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Default Rest Timer", style = MaterialTheme.typography.titleSmall)
+                Text("Measurement Units", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = KinetiqSquircleMedium,
+                    color = extras.cardSurfaceElevated,
+                    border = BorderStroke(0.5.dp, extras.subtleBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        UnitSystem.entries.forEach { sys ->
+                            val selected = unitSystem == sys
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(KinetiqSquircleSmall)
+                                    .pressScaleClickable(scaleDown = 0.97f) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetUnitSystem(sys)
+                                    }
+                                    .testTag("unit_${sys.name.lowercase()}"),
+                                shape = KinetiqSquircleSmall,
+                                color = if (selected) extras.accent else Color.Transparent
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (sys == UnitSystem.METRIC) "Metric (kg / cm)" else "Imperial (lb / in)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) extras.onAccent else extras.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Default Rest Timer", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${profile.defaultRestSeconds}s",
+                        style = NumericSmallStyle,
+                        color = extras.accent
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(45, 60, 90, 120, 180).forEach { sec ->
                         val selected = profile.defaultRestSeconds == sec
                         Surface(
                             modifier = Modifier
-                                .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp)
                                 .clip(KinetiqSquircleSmall)
                                 .pressScaleClickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -555,24 +781,34 @@ fun ProfileScreen(
                                 },
                             shape = KinetiqSquircleSmall,
                             color = if (selected) extras.accentContainer else extras.cardSurfaceElevated,
-                            border = BorderStroke(0.5.dp, if (selected) extras.accent else extras.subtleBorder)
+                            border = BorderStroke(
+                                width = if (selected) 1.dp else 0.5.dp,
+                                color = if (selected) extras.accent else extras.subtleBorder
+                            )
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "${sec}s",
                                     style = NumericSmallStyle,
-                                    color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurface
+                                    color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                Spacer(modifier = Modifier.height(6.dp))
+
                 PreferenceToggleRow(
+                    icon = Icons.Rounded.Vibration,
+                    iconTint = extras.accent,
+                    iconBg = extras.accentContainer,
                     title = "Rest Timer Vibration",
                     subtitle = "Haptic pulse when rest countdown ends",
                     checked = profile.restTimerVibrate,
@@ -581,8 +817,11 @@ fun ProfileScreen(
                         onUpdateProfile(profile.copy(restTimerVibrate = it))
                     }
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
                 PreferenceToggleRow(
+                    icon = Icons.Rounded.NotificationsActive,
+                    iconTint = extras.hydration,
+                    iconBg = extras.hydrationContainer,
                     title = "Rest Timer Sound Cue",
                     subtitle = "Subtle audio chime at zero",
                     checked = profile.restTimerSound,
@@ -594,168 +833,106 @@ fun ProfileScreen(
             }
         }
 
-        // Local Data Ownership & JSON Backup
+        // Data, Privacy & Setup (Grouped Action Rows)
         item(key = "profile_backup", contentType = "profile_backup") {
             SectionHeader(
-                title = "Data Ownership & Backup",
-                subtitle = stringResource(R.string.offline_badge)
+                title = "Data, Privacy & Setup",
+                subtitle = "100% local ownership • Zero cloud trackers"
             )
             Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "All workouts, routines, food logs, measurements, and photos are stored exclusively on your device. Export a JSON snapshot anytime to back up or move your data.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extras.textMuted
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                SettingsActionRow(
+                    icon = Icons.Rounded.Download,
+                    iconTint = extras.accent,
+                    iconBg = extras.accentContainer,
+                    title = "Export Backup (JSON)",
+                    subtitle = "Save workouts, meals & measurements locally",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                        runCatching {
                             exportLauncher.launch("kinetiq_backup_$stamp.json")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("profile_export_json_btn"),
-                        shape = KinetiqSquircleMedium,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = extras.accent,
-                            contentColor = extras.onAccent
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Export JSON", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }.onFailure {
+                            onShowMessage("No file manager available to save backup")
+                        }
+                    },
+                    modifier = Modifier.testTag("profile_export_json_btn")
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                SettingsActionRow(
+                    icon = Icons.Rounded.Upload,
+                    iconTint = MaterialTheme.colorScheme.onSurface,
+                    iconBg = extras.cardSurfaceElevated,
+                    title = "Import Backup (JSON)",
+                    subtitle = "Restore data from a saved Kinetiq snapshot",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        runCatching {
                             importLauncher.launch(arrayOf("application/json", "*/*"))
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("profile_import_json_btn"),
-                        shape = KinetiqSquircleMedium,
-                        border = BorderStroke(0.5.dp, extras.subtleBorder)
-                    ) {
-                        Icon(Icons.Rounded.Upload, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Import JSON")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                TextButton(
-                    onClick = { showResetConfirm = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("profile_reset_data_btn")
-                ) {
-                    Icon(Icons.Rounded.RestartAlt, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reset Application Data", color = MaterialTheme.colorScheme.error)
-                }
+                        }.onFailure {
+                            onShowMessage("No file picker available on this device")
+                        }
+                    },
+                    modifier = Modifier.testTag("profile_import_json_btn")
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                SettingsActionRow(
+                    icon = Icons.Rounded.Tune,
+                    iconTint = extras.accent,
+                    iconBg = extras.accentContainer,
+                    title = "Setup Wizard",
+                    subtitle = "Reconfigure fitness goal, split & starting plan",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onReopenOnboarding()
+                    },
+                    modifier = Modifier.testTag("profile_rerun_onboarding_btn")
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                SettingsActionRow(
+                    icon = Icons.Rounded.VerifiedUser,
+                    iconTint = extras.success,
+                    iconBg = extras.successContainer,
+                    title = "Privacy Policy & Local Vault",
+                    subtitle = "Zero INTERNET permission • Device-only storage",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showPrivacyPolicy = true
+                    },
+                    modifier = Modifier.testTag("profile_privacy_policy_btn")
+                )
             }
         }
 
-        // Privacy, Legal & Setup Card
+        // Danger Zone & Studio Version Footer
         item(key = "profile_privacy_setup", contentType = "profile_privacy_setup") {
-            SectionHeader(
-                title = "Privacy, Legal & Setup",
-                subtitle = "Zero telemetry • Transparent local storage"
-            )
-            Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
-                Surface(
-                    shape = CircleShape,
-                    color = extras.successContainer,
-                    border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = null,
-                            tint = extras.success,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "100% On-Device • Zero Cloud • Zero Ads/Trackers",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = extras.success,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Kinetiq never requests INTERNET permission or transmits your training, nutrition, or body data.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extras.textMuted
+                SettingsActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    iconBg = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                    title = "Reset Application Data",
+                    titleColor = MaterialTheme.colorScheme.error,
+                    subtitle = "Clear logs & photos and restore starter templates",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showResetConfirm = true
+                    },
+                    modifier = Modifier.testTag("profile_reset_data_btn")
                 )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showPrivacyPolicy = true
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("profile_privacy_policy_btn"),
-                        shape = KinetiqSquircleMedium,
-                        border = BorderStroke(0.5.dp, extras.subtleBorder)
-                    ) {
-                        Icon(Icons.Rounded.Lock, null, tint = extras.success, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Privacy Policy", maxLines = 1)
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(KinetiqSquircleMedium)
-                            .pressScaleClickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onReopenOnboarding()
-                            }
-                            .testTag("profile_rerun_onboarding_btn"),
-                        shape = KinetiqSquircleMedium,
-                        color = extras.accentContainer,
-                        border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Tune, null, tint = extras.accent, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Setup Wizard",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = extras.accent,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "KINETIQ STUDIO  •  v${BuildConfig.VERSION_NAME}  •  OFFLINE-FIRST",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                    color = extras.textTertiary
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
@@ -797,13 +974,13 @@ fun ProfileScreen(
         )
     }
 
-    if (pendingImportUri != null) {
+    pendingImportUri?.let { uri ->
         ConfirmActionDialog(
             title = "Restore Backup?",
             message = "Importing this JSON backup will replace your current workouts, routines, meals, and body logs with the backup file contents.",
             confirmLabel = "Restore Data",
             onConfirm = {
-                onImportBackup(pendingImportUri!!)
+                onImportBackup(uri)
                 pendingImportUri = null
             },
             onDismiss = { pendingImportUri = null }
@@ -836,7 +1013,6 @@ private fun ThemeSwatchCard(
     val extras = KinetiqThemeExtras.colors
     Surface(
         modifier = modifier
-            .width(142.dp)
             .defaultMinSize(minHeight = 114.dp)
             .clip(KinetiqSquircleMedium)
             .pressScaleClickable(scaleDown = 0.96f, onClick = onClick),
@@ -903,7 +1079,7 @@ private fun ThemeSwatchCard(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = "${mode.label} selected",
-                                tint = if (mode == ThemeMode.LIGHT || mode == ThemeMode.CARBON_EMBER || mode == ThemeMode.MIDNIGHT_COBALT) {
+                                tint = if (mode == ThemeMode.LIGHT) {
                                     Color.White
                                 } else {
                                     preview.canvas
@@ -932,7 +1108,7 @@ private fun ThemeSwatchCard(
                 )
                 Text(
                     text = mode.subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
                     color = preview.ink.copy(alpha = 0.65f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -943,33 +1119,27 @@ private fun ThemeSwatchCard(
 }
 
 @Composable
-private fun SelectableOptionTile(
+private fun ProfileStatBox(
     label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+    value: String,
     modifier: Modifier = Modifier
 ) {
     val extras = KinetiqThemeExtras.colors
     Surface(
-        modifier = modifier
-            .height(48.dp)
-            .clip(KinetiqSquircleSmall)
-            .pressScaleClickable(scaleDown = 0.96f, onClick = onClick),
+        modifier = modifier,
         shape = KinetiqSquircleSmall,
-        color = if (selected) extras.accentContainer else extras.cardSurfaceElevated,
-        border = BorderStroke(0.5.dp, if (selected) extras.accent else extras.subtleBorder)
+        color = extras.cardSurfaceElevated,
+        border = BorderStroke(0.5.dp, extras.subtleBorder)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                text = value,
+                style = NumericSmallStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -990,25 +1160,90 @@ private fun GoalMacroTile(
         border = BorderStroke(0.5.dp, extras.subtleBorder)
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = accentColor)
-            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Text(label, style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
+            }
+            Spacer(modifier = Modifier.height(3.dp))
             Text(value, style = NumericMediumStyle, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
 
 @Composable
-private fun ProfileMetric(label: String, value: String) {
+private fun SettingsActionRow(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface
+) {
     val extras = KinetiqThemeExtras.colors
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(value, style = NumericSmallStyle, color = MaterialTheme.colorScheme.onSurface)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clip(KinetiqSquircleSmall)
+            .pressScaleClickable(scaleDown = 0.985f, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = extras.textTertiary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 @Composable
 private fun PreferenceToggleRow(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1018,15 +1253,46 @@ private fun PreferenceToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp),
+            .defaultMinSize(minHeight = 56.dp)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = extras.onAccent,
+                checkedTrackColor = extras.accent,
+                uncheckedThumbColor = extras.textMuted,
+                uncheckedTrackColor = extras.cardSurfaceElevated,
+                uncheckedBorderColor = extras.subtleBorder
+            )
+        )
     }
 }
 

@@ -2,6 +2,7 @@ package com.example.data.backup
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
 import com.example.data.local.BodyProgressEntity
 import com.example.data.local.DietPlanDayEntity
 import com.example.data.local.ExerciseEntity
@@ -319,42 +320,30 @@ class BackupManager(
         val root = JSONObject(jsonString)
         require(root.optString("app") == "Kinetiq") { "Invalid backup file format." }
 
-        db.workoutSessionDao().clearAllSessions()
-        db.workoutPlanDao().clearAllPlans()
-        db.exerciseDao().clearAll()
-        db.nutritionDao().clearFoods()
-        db.nutritionDao().clearMealLogs()
-        db.nutritionDao().clearSavedMeals()
-        db.nutritionDao().clearDietPlanDays()
-        db.nutritionDao().clearWaterLogs()
-        db.bodyProgressDao().clearAll()
-
-        root.optJSONObject("profile")?.let { p ->
-            db.userProfileDao().upsert(
-                UserProfileEntity(
-                    id = 1,
-                    name = p.optString("name", "Athlete"),
-                    age = p.optInt("age", 28),
-                    isMale = p.optBoolean("isMale", true),
-                    heightCm = p.optDouble("heightCm", 178.0),
-                    currentWeightKg = p.optDouble("currentWeightKg", 76.0),
-                    goal = p.optString("goal", "BUILD_MUSCLE"),
-                    activityLevel = p.optString("activityLevel", "MODERATE"),
-                    unitSystem = p.optString("unitSystem", "METRIC"),
-                    themeMode = p.optString("themeMode", "DARK"),
-                    restTimerVibrate = p.optBoolean("restTimerVibrate", true),
-                    restTimerSound = p.optBoolean("restTimerSound", true),
-                    workoutRemindersEnabled = p.optBoolean("workoutRemindersEnabled", false),
-                    defaultRestSeconds = p.optInt("defaultRestSeconds", 90),
-                    dailyCalorieTarget = p.optInt("dailyCalorieTarget", 2400),
-                    proteinTargetG = p.optInt("proteinTargetG", 160),
-                    carbsTargetG = p.optInt("carbsTargetG", 260),
-                    fatTargetG = p.optInt("fatTargetG", 75),
-                    waterTargetMl = p.optInt("waterTargetMl", 2800),
-                    hasCompletedOnboarding = p.optBoolean("hasCompletedOnboarding", true),
-                    experienceLevel = p.optString("experienceLevel", ExperienceLevel.INTERMEDIATE.name),
-                    equipmentAccess = p.optString("equipmentAccess", EquipmentAccess.FULL_GYM.name)
-                )
+        val parsedProfile = root.optJSONObject("profile")?.let { p ->
+            UserProfileEntity(
+                id = 1,
+                name = p.optString("name", "Athlete"),
+                age = p.optInt("age", 28),
+                isMale = p.optBoolean("isMale", true),
+                heightCm = p.optDouble("heightCm", 178.0),
+                currentWeightKg = p.optDouble("currentWeightKg", 76.0),
+                goal = p.optString("goal", "BUILD_MUSCLE"),
+                activityLevel = p.optString("activityLevel", "MODERATE"),
+                unitSystem = p.optString("unitSystem", "METRIC"),
+                themeMode = p.optString("themeMode", "DARK"),
+                restTimerVibrate = p.optBoolean("restTimerVibrate", true),
+                restTimerSound = p.optBoolean("restTimerSound", true),
+                workoutRemindersEnabled = p.optBoolean("workoutRemindersEnabled", false),
+                defaultRestSeconds = p.optInt("defaultRestSeconds", 90),
+                dailyCalorieTarget = p.optInt("dailyCalorieTarget", 2400),
+                proteinTargetG = p.optInt("proteinTargetG", 160),
+                carbsTargetG = p.optInt("carbsTargetG", 260),
+                fatTargetG = p.optInt("fatTargetG", 75),
+                waterTargetMl = p.optInt("waterTargetMl", 2800),
+                hasCompletedOnboarding = p.optBoolean("hasCompletedOnboarding", true),
+                experienceLevel = p.optString("experienceLevel", ExperienceLevel.INTERMEDIATE.name),
+                equipmentAccess = p.optString("equipmentAccess", EquipmentAccess.FULL_GYM.name)
             )
         }
 
@@ -381,35 +370,31 @@ class BackupManager(
                 )
             }
         }
-        if (exercises.isNotEmpty()) db.exerciseDao().insertAll(exercises)
-
+        val trainingPlans = mutableListOf<TrainingPlanEntity>()
         root.optJSONArray("trainingPlans")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                db.workoutPlanDao().insertPlan(
-                    TrainingPlanEntity(
-                        id = o.optLong("id", 0),
-                        name = o.getString("name"),
-                        description = o.optString("description", ""),
-                        isActive = o.optBoolean("isActive", false),
-                        createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
-                    )
+                trainingPlans += TrainingPlanEntity(
+                    id = o.optLong("id", 0),
+                    name = o.getString("name"),
+                    description = o.optString("description", ""),
+                    isActive = o.optBoolean("isActive", false),
+                    createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
                 )
             }
         }
 
+        val workoutRoutines = mutableListOf<WorkoutRoutineEntity>()
         root.optJSONArray("workoutRoutines")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                db.workoutPlanDao().insertRoutine(
-                    WorkoutRoutineEntity(
-                        id = o.optLong("id", 0),
-                        planId = o.getLong("planId"),
-                        name = o.getString("name"),
-                        focusTag = o.optString("focusTag", "Strength"),
-                        notes = o.optString("notes", ""),
-                        createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
-                    )
+                workoutRoutines += WorkoutRoutineEntity(
+                    id = o.optLong("id", 0),
+                    planId = o.getLong("planId"),
+                    name = o.getString("name"),
+                    focusTag = o.optString("focusTag", "Strength"),
+                    notes = o.optString("notes", ""),
+                    createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
                 )
             }
         }
@@ -432,8 +417,6 @@ class BackupManager(
                 )
             }
         }
-        if (routineExercises.isNotEmpty()) db.workoutPlanDao().insertRoutineExercises(routineExercises)
-
         val schedules = mutableListOf<WeeklyScheduleEntity>()
         root.optJSONArray("weeklySchedules")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -446,46 +429,43 @@ class BackupManager(
                 )
             }
         }
-        if (schedules.isNotEmpty()) db.workoutPlanDao().upsertSchedules(schedules)
 
+        val workoutSessions = mutableListOf<WorkoutSessionEntity>()
         root.optJSONArray("workoutSessions")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                db.workoutSessionDao().insertSession(
-                    WorkoutSessionEntity(
-                        id = o.optLong("id", 0),
-                        routineId = o.optNullableLong("routineId"),
-                        routineName = o.getString("routineName"),
-                        dateIso = o.getString("dateIso"),
-                        startTimeMillis = o.getLong("startTimeMillis"),
-                        endTimeMillis = o.optNullableLong("endTimeMillis"),
-                        durationSeconds = o.optLong("durationSeconds", 0),
-                        status = o.optString("status", "COMPLETED"),
-                        totalSetsCompleted = o.optInt("totalSetsCompleted", 0),
-                        totalVolumeKg = o.optDouble("totalVolumeKg", 0.0),
-                        notes = o.optString("notes", "")
-                    )
+                workoutSessions += WorkoutSessionEntity(
+                    id = o.optLong("id", 0),
+                    routineId = o.optNullableLong("routineId"),
+                    routineName = o.getString("routineName"),
+                    dateIso = o.getString("dateIso"),
+                    startTimeMillis = o.getLong("startTimeMillis"),
+                    endTimeMillis = o.optNullableLong("endTimeMillis"),
+                    durationSeconds = o.optLong("durationSeconds", 0),
+                    status = o.optString("status", "COMPLETED"),
+                    totalSetsCompleted = o.optInt("totalSetsCompleted", 0),
+                    totalVolumeKg = o.optDouble("totalVolumeKg", 0.0),
+                    notes = o.optString("notes", "")
                 )
             }
         }
 
+        val sessionExercises = mutableListOf<SessionExerciseEntity>()
         root.optJSONArray("sessionExercises")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                db.workoutSessionDao().insertSessionExercise(
-                    SessionExerciseEntity(
-                        id = o.optLong("id", 0),
-                        sessionId = o.getLong("sessionId"),
-                        exerciseId = o.getLong("exerciseId"),
-                        exerciseName = o.getString("exerciseName"),
-                        muscleGroup = o.getString("muscleGroup"),
-                        isBodyweight = o.optBoolean("isBodyweight", false),
-                        orderIndex = o.optInt("orderIndex", i),
-                        restSeconds = o.optInt("restSeconds", 90),
-                        isSkipped = o.optBoolean("isSkipped", false),
-                        notes = o.optString("notes", ""),
-                        supersetGroupId = o.optNullableString("supersetGroupId")
-                    )
+                sessionExercises += SessionExerciseEntity(
+                    id = o.optLong("id", 0),
+                    sessionId = o.getLong("sessionId"),
+                    exerciseId = o.getLong("exerciseId"),
+                    exerciseName = o.getString("exerciseName"),
+                    muscleGroup = o.getString("muscleGroup"),
+                    isBodyweight = o.optBoolean("isBodyweight", false),
+                    orderIndex = o.optInt("orderIndex", i),
+                    restSeconds = o.optInt("restSeconds", 90),
+                    isSkipped = o.optBoolean("isSkipped", false),
+                    notes = o.optString("notes", ""),
+                    supersetGroupId = o.optNullableString("supersetGroupId")
                 )
             }
         }
@@ -508,7 +488,7 @@ class BackupManager(
                 )
             }
         }
-        if (sets.isNotEmpty()) db.workoutSessionDao().insertSets(sets)
+        // All workoutSets parsed above; inserted atomically below
 
         val foods = mutableListOf<FoodItemEntity>()
         root.optJSONArray("foods")?.let { arr ->
@@ -530,8 +510,6 @@ class BackupManager(
                 )
             }
         }
-        if (foods.isNotEmpty()) db.nutritionDao().insertFoods(foods)
-
         val mealLogs = mutableListOf<MealLogEntity>()
         root.optJSONArray("mealLogs")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -551,8 +529,6 @@ class BackupManager(
                 )
             }
         }
-        if (mealLogs.isNotEmpty()) db.nutritionDao().insertMealLogs(mealLogs)
-
         val savedMeals = mutableListOf<SavedMealEntity>()
         root.optJSONArray("savedMeals")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -573,8 +549,6 @@ class BackupManager(
                 )
             }
         }
-        if (savedMeals.isNotEmpty()) db.nutritionDao().insertSavedMeals(savedMeals)
-
         val dietDays = mutableListOf<DietPlanDayEntity>()
         root.optJSONArray("dietPlanDays")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -592,8 +566,6 @@ class BackupManager(
                 )
             }
         }
-        if (dietDays.isNotEmpty()) db.nutritionDao().upsertDietPlanDays(dietDays)
-
         val waterLogs = mutableListOf<WaterLogEntity>()
         root.optJSONArray("waterLogs")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -606,8 +578,6 @@ class BackupManager(
                 )
             }
         }
-        if (waterLogs.isNotEmpty()) db.nutritionDao().insertWaterLogs(waterLogs)
-
         val bodyEntries = mutableListOf<BodyProgressEntity>()
         root.optJSONArray("bodyProgress")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -627,18 +597,60 @@ class BackupManager(
                 )
             }
         }
-        if (bodyEntries.isNotEmpty()) db.bodyProgressDao().insertAll(bodyEntries)
+        // Apply replacement atomically so a corrupt backup never leaves partial or wiped data
+        db.withTransaction {
+            db.workoutSessionDao().clearAllSessions()
+            db.workoutPlanDao().clearAllPlans()
+            db.exerciseDao().clearAll()
+            db.nutritionDao().clearFoods()
+            db.nutritionDao().clearMealLogs()
+            db.nutritionDao().clearSavedMeals()
+            db.nutritionDao().clearDietPlanDays()
+            db.nutritionDao().clearWaterLogs()
+            db.bodyProgressDao().clearAll()
+
+            parsedProfile?.let { db.userProfileDao().upsert(it) }
+            if (exercises.isNotEmpty()) db.exerciseDao().insertAll(exercises)
+            trainingPlans.forEach { db.workoutPlanDao().insertPlan(it) }
+            workoutRoutines.forEach { db.workoutPlanDao().insertRoutine(it) }
+            if (routineExercises.isNotEmpty()) db.workoutPlanDao().insertRoutineExercises(routineExercises)
+            if (schedules.isNotEmpty()) db.workoutPlanDao().upsertSchedules(schedules)
+            workoutSessions.forEach { db.workoutSessionDao().insertSession(it) }
+            sessionExercises.forEach { db.workoutSessionDao().insertSessionExercise(it) }
+            if (sets.isNotEmpty()) db.workoutSessionDao().insertSets(sets)
+            if (foods.isNotEmpty()) db.nutritionDao().insertFoods(foods)
+            if (mealLogs.isNotEmpty()) db.nutritionDao().insertMealLogs(mealLogs)
+            if (savedMeals.isNotEmpty()) db.nutritionDao().insertSavedMeals(savedMeals)
+            if (dietDays.isNotEmpty()) db.nutritionDao().upsertDietPlanDays(dietDays)
+            if (waterLogs.isNotEmpty()) db.nutritionDao().insertWaterLogs(waterLogs)
+            if (bodyEntries.isNotEmpty()) db.bodyProgressDao().insertAll(bodyEntries)
+        }
+
+        deleteAllLocalPhotos()
     }
 
     suspend fun copyPickedPhotoToInternalStorage(uri: Uri): String? = withContext(Dispatchers.IO) {
+        val photosDir = File(context.filesDir, "progress_photos").apply { mkdirs() }
+        val dest = File(photosDir, "progress_${UUID.randomUUID()}.jpg")
         runCatching {
-            val photosDir = File(context.filesDir, "progress_photos").apply { mkdirs() }
-            val dest = File(photosDir, "progress_${UUID.randomUUID()}.jpg")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
             } ?: return@runCatching null
             dest.absolutePath
+        }.onFailure {
+            runCatching { dest.delete() }
         }.getOrNull()
+    }
+
+    suspend fun deleteLocalPhotoIfUnused(photoPath: String?) = withContext(Dispatchers.IO) {
+        if (photoPath.isNullOrBlank()) return@withContext
+        val photosDir = File(context.filesDir, "progress_photos").canonicalFile
+        val target = File(photoPath).canonicalFile
+        if (!target.path.startsWith(photosDir.path + File.separator)) return@withContext
+        val stillReferenced = db.bodyProgressDao().getAllOnce().any { it.photoPath == photoPath }
+        if (!stillReferenced && target.exists()) {
+            target.delete()
+        }
     }
 
     fun deleteAllLocalPhotos() {

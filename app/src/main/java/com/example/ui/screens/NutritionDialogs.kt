@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,6 +77,8 @@ import com.example.data.local.SavedMealEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.FoodCategory
 import com.example.data.model.MealType
+import com.example.data.model.UnitConverter
+import com.example.data.model.UnitSystem
 import com.example.data.repository.MacroEstimate
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KinetiqSquircleLarge
@@ -172,6 +175,7 @@ fun AddFoodBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -312,7 +316,8 @@ fun AddFoodBottomSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 240.dp, max = 380.dp),
+                                .weight(1f, fill = false)
+                                .heightIn(max = 380.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(filteredFoods, key = { it.id }) { food ->
@@ -558,7 +563,8 @@ fun AddFoodBottomSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 240.dp, max = 380.dp),
+                                .weight(1f, fill = false)
+                                .heightIn(max = 380.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(sortedSavedMeals, key = { it.id }) { meal ->
@@ -1124,11 +1130,16 @@ fun NutritionTargetsDialog(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val unitSystem = profile.unitEnum()
+    val isMetric = unitSystem == UnitSystem.METRIC
     var cals by remember { mutableStateOf(profile.dailyCalorieTarget.toString()) }
     var prot by remember { mutableStateOf(profile.proteinTargetG.toString()) }
     var carbs by remember { mutableStateOf(profile.carbsTargetG.toString()) }
     var fat by remember { mutableStateOf(profile.fatTargetG.toString()) }
-    var water by remember { mutableStateOf(profile.waterTargetMl.toString()) }
+    var water by remember(unitSystem, profile.waterTargetMl) {
+        val displayVal = if (isMetric) profile.waterTargetMl else (profile.waterTargetMl * UnitConverter.ML_TO_OZ).roundToInt()
+        mutableStateOf(displayVal.toString())
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1222,7 +1233,7 @@ fun NutritionTargetsDialog(
                 OutlinedTextField(
                     value = water,
                     onValueChange = { water = sanitizeIntInput(it, 4) },
-                    label = { Text("Daily Water Goal (ml)") },
+                    label = { Text("Daily Water Goal (${unitSystem.volumeUnit})") },
                     textStyle = NumericSmallStyle,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -1240,12 +1251,15 @@ fun NutritionTargetsDialog(
             Button(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val resolvedWaterMl = water.toIntOrNull()?.let { rawVal ->
+                        if (isMetric) rawVal else (rawVal / UnitConverter.ML_TO_OZ).roundToInt()
+                    }?.coerceIn(500, 8000) ?: profile.waterTargetMl
                     onSave(
                         cals.toIntOrNull()?.coerceIn(1000, 8000) ?: profile.dailyCalorieTarget,
                         prot.toIntOrNull()?.coerceIn(30, 500) ?: profile.proteinTargetG,
                         carbs.toIntOrNull()?.coerceIn(20, 900) ?: profile.carbsTargetG,
                         fat.toIntOrNull()?.coerceIn(20, 300) ?: profile.fatTargetG,
-                        water.toIntOrNull()?.coerceIn(500, 8000) ?: profile.waterTargetMl
+                        resolvedWaterMl
                     )
                 },
                 shape = KinetiqSquircleSmall,

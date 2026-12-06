@@ -33,6 +33,7 @@ import com.example.ui.viewmodel.FitnessViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -329,9 +330,9 @@ class FitnessCoreUnitTest {
     fun `theme mode fromStored maps legacy DARK curated themes and unknown fallbacks`() {
         assertEquals(ThemeMode.OBSIDIAN_VOLT, ThemeMode.fromStored("DARK"))
         assertEquals(ThemeMode.OBSIDIAN_VOLT, ThemeMode.fromStored("dark"))
-        assertEquals(ThemeMode.CARBON_EMBER, ThemeMode.fromStored("CARBON_EMBER"))
-        assertEquals(ThemeMode.ARCTIC_MINT, ThemeMode.fromStored("ARCTIC_MINT"))
-        assertEquals(ThemeMode.MIDNIGHT_COBALT, ThemeMode.fromStored("MIDNIGHT_COBALT"))
+        assertEquals(ThemeMode.OBSIDIAN_VOLT, ThemeMode.fromStored("CARBON_EMBER"))
+        assertEquals(ThemeMode.OBSIDIAN_VOLT, ThemeMode.fromStored("ARCTIC_MINT"))
+        assertEquals(ThemeMode.OBSIDIAN_VOLT, ThemeMode.fromStored("MIDNIGHT_COBALT"))
         assertEquals(ThemeMode.LIGHT, ThemeMode.fromStored("LIGHT"))
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromStored("SYSTEM"))
         assertEquals(ThemeMode.OBSIDIAN_VOLT, ThemeMode.fromStored("LEGACY_UNKNOWN"))
@@ -618,5 +619,56 @@ class FitnessCoreUnitTest {
         assertEquals(0, calves.weeklyWorkingSets)
         assertEquals(100, calves.recoveryPercent)
         assertNull(calves.lastTrainedIso)
+    }
+
+    @Test
+    fun `unit converter formats dot decimals regardless of default locale`() {
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals("82.5 kg", UnitConverter.formatWeight(82.5, UnitSystem.METRIC))
+            val imperialWeight = UnitConverter.formatWeight(100.0, UnitSystem.IMPERIAL)
+            assertTrue(imperialWeight.endsWith(" lb"))
+            assertTrue(imperialWeight.contains('.'))
+            assertFalse(imperialWeight.contains(','))
+
+            assertEquals("75.5 cm", UnitConverter.formatLength(75.5, UnitSystem.METRIC))
+            val imperialLength = UnitConverter.formatLength(75.5, UnitSystem.IMPERIAL)
+            assertTrue(imperialLength.endsWith(" in"))
+            assertTrue(imperialLength.contains('.'))
+            assertFalse(imperialLength.contains(','))
+
+            assertEquals("2.50 L", UnitConverter.formatWater(2500, UnitSystem.METRIC))
+            assertEquals("33.8 oz", UnitConverter.formatWater(1000, UnitSystem.IMPERIAL))
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+    }
+
+    @Test
+    fun `nextSupersetExerciseInRound ignores warmup sets when finding next pending partner`() {
+        val se1 = SessionExerciseEntity(id = 1, sessionId = 10, exerciseId = 1, exerciseName = "Bench", muscleGroup = MuscleGroup.CHEST.name, isBodyweight = false, orderIndex = 0, restSeconds = 90, supersetGroupId = "A")
+        val se2 = SessionExerciseEntity(id = 2, sessionId = 10, exerciseId = 2, exerciseName = "Row", muscleGroup = MuscleGroup.BACK.name, isBodyweight = false, orderIndex = 1, restSeconds = 90, supersetGroupId = "A")
+        val se3 = SessionExerciseEntity(id = 3, sessionId = 10, exerciseId = 3, exerciseName = "Fly", muscleGroup = MuscleGroup.CHEST.name, isBodyweight = false, orderIndex = 2, restSeconds = 90, supersetGroupId = "A")
+        val ordered = listOf(se1, se2, se3)
+
+        // se2 only has a pending WARMUP left, so completing se1 should skip se2 and go to se3
+        val mapSkipWarmup = mapOf(
+            1L to listOf(WorkoutSetEntity(id = 11, sessionExerciseId = 1, setNumber = 1, targetReps = 8, actualReps = 8, isCompleted = true, setType = SetType.WORKING.name)),
+            2L to listOf(
+                WorkoutSetEntity(id = 21, sessionExerciseId = 2, setNumber = 1, targetReps = 10, actualReps = 10, isCompleted = false, setType = SetType.WARMUP.name),
+                WorkoutSetEntity(id = 22, sessionExerciseId = 2, setNumber = 2, targetReps = 8, actualReps = 8, isCompleted = true, setType = SetType.WORKING.name)
+            ),
+            3L to listOf(WorkoutSetEntity(id = 31, sessionExerciseId = 3, setNumber = 1, targetReps = 12, actualReps = 12, isCompleted = false, setType = SetType.WORKING.name))
+        )
+        assertEquals(3L, ProGymAnalytics.nextSupersetExerciseInRound(ordered, 1L, mapSkipWarmup)?.id)
+
+        // When se3 only has an incomplete WARMUP set left, return null so normal rest applies
+        val mapOnlyWarmupAhead = mapOf(
+            1L to listOf(WorkoutSetEntity(id = 11, sessionExerciseId = 1, setNumber = 1, targetReps = 8, actualReps = 8, isCompleted = false, setType = SetType.WORKING.name)),
+            2L to listOf(WorkoutSetEntity(id = 21, sessionExerciseId = 2, setNumber = 1, targetReps = 10, actualReps = 10, isCompleted = false, setType = SetType.WARMUP.name)),
+            3L to listOf(WorkoutSetEntity(id = 31, sessionExerciseId = 3, setNumber = 1, targetReps = 12, actualReps = 12, isCompleted = false, setType = SetType.WARMUP.name))
+        )
+        assertNull(ProGymAnalytics.nextSupersetExerciseInRound(ordered, 1L, mapOnlyWarmupAhead))
     }
 }

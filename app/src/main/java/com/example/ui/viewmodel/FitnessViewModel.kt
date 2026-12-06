@@ -95,8 +95,18 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     private val repository = FitnessRepository(db)
     private val backupManager = BackupManager(application, db)
 
+    private val startupPrefs = application.getSharedPreferences("kinetiq_startup_prefs", Context.MODE_PRIVATE)
+    val cachedStartupThemeMode: ThemeMode = startupPrefs.getString("startup_theme_mode", null)
+        ?.let { ThemeMode.fromStored(it) }
+        ?: ThemeMode.SYSTEM
+    val hasCachedStartupTheme: Boolean = startupPrefs.contains("startup_theme_mode")
+
     val profile: StateFlow<UserProfileEntity> = repository.profileFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfileEntity())
+
+    val isProfileLoaded: StateFlow<Boolean> = repository.rawProfileFlow
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val showOnboarding: StateFlow<Boolean> = repository.rawProfileFlow
         .map { it != null && !it.hasCompletedOnboarding }
@@ -147,7 +157,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     val bodyProgress: StateFlow<List<BodyProgressEntity>> = repository.bodyProgressFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _selectedNutritionDate = MutableStateFlow(FitnessRepository.todayIso())
+    private val _todayIso = MutableStateFlow(FitnessRepository.todayIso())
+    val todayIso: StateFlow<String> = _todayIso.asStateFlow()
+
+    private val _selectedNutritionDate = MutableStateFlow(_todayIso.value)
     val selectedNutritionDate: StateFlow<String> = _selectedNutritionDate.asStateFlow()
 
     private val _showLiveWorkout = MutableStateFlow(false)
@@ -225,21 +238,21 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val currentStreakDays: StateFlow<Int> = completedSessions
-        .map { sessions ->
-            calculateStreakDays(
-                completedDatesIso = sessions.map { it.dateIso }.toSet(),
-                todayIso = FitnessRepository.todayIso()
-            )
-        }
+    val currentStreakDays: StateFlow<Int> = combine(completedSessions, _todayIso) { sessions, today ->
+        calculateStreakDays(
+            completedDatesIso = sessions.map { it.dateIso }.toSet(),
+            todayIso = today
+        )
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val muscleVolumeThisWeek: StateFlow<Map<MuscleGroup, Int>> = combine(
         completedSessions,
         allSessionExercises,
-        allWorkoutSets
-    ) { sessions, sessionExercises, sets ->
+        allWorkoutSets,
+        _todayIso
+    ) { sessions, sessionExercises, sets, _ ->
         val weekStartIso = FitnessRepository.dateIsoOffset(-6)
         val recentSessionIds = sessions
             .asSequence()
@@ -341,8 +354,9 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     val muscleRecoveryMap: StateFlow<Map<MuscleGroup, MuscleRecoveryStatus>> = combine(
         completedSessions,
         allSessionExercises,
-        allWorkoutSets
-    ) { sessions, sessionExercises, sets ->
+        allWorkoutSets,
+        _todayIso
+    ) { sessions, sessionExercises, sets, _ ->
         ProGymAnalytics.computeMuscleRecoveryMap(
             completedSessions = sessions,
             sessionExercises = sessionExercises,
@@ -379,6 +393,17 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+        }
+
+        // Keep startup theme preference synced so cold-start pre-load frame matches saved theme
+        viewModelScope.launch {
+            repository.rawProfileFlow.collect { loadedProfile ->
+                if (loadedProfile != null) {
+                    startupPrefs.edit()
+                        .putString("startup_theme_mode", loadedProfile.themeEnum().name)
+                        .apply()
+                }
+            }
         }
 
         // Sync elapsed seconds whenever an active session is restored from DB
@@ -424,6 +449,17 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
                         triggerRestCompleteFeedback()
                     }
                 }
+            }
+        }
+    }
+
+    fun refreshCurrentDateIfNeeded() {
+        val currentToday = FitnessRepository.todayIso()
+        val previousToday = _todayIso.value
+        if (currentToday != previousToday) {
+            _todayIso.value = currentToday
+            if (_selectedNutritionDate.value == previousToday) {
+                _selectedNutritionDate.value = currentToday
             }
         }
     }
@@ -605,7 +641,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     fun toggleSetCompleted(set: WorkoutSetEntity, exerciseName: String, restSeconds: Int) = viewModelScope.launch {
         val nowCompleted = !set.isCompleted
         val session = activeSession.value
-        val nextPartner = if (nowCompleted && session != null) {
+        val nextPartner = if (nowCompleted && session != null && set.setTypeEnum() != SetType.WARMUP) {
             val sessionEx = allSessionExercises.value.filter { it.sessionId == session.id }
             val setsBySe = allWorkoutSets.value.groupBy { it.sessionExerciseId }
             ProGymAnalytics.nextSupersetExerciseInRound(
@@ -615,11 +651,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
             )
         } else null
 
-        repository.updateWorkoutSet(
-            set.copy(
-                isCompleted = nowCompleted,
-                completedAtMillis = if (nowCompleted) System.currentTimeMillis() else null
-            )
+        repository.updateSetCompletion(
+            setId = set.id,
+            isCompleted = nowCompleted,
+            completedAtMillis = if (nowCompleted) System.currentTimeMillis() else null
         )
         if (nowCompleted) {
             if (nextPartner != null) {
@@ -632,21 +667,15 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateSetValues(set: WorkoutSetEntity, weightKg: Double?, reps: Int) = viewModelScope.launch {
-        repository.updateWorkoutSet(
-            set.copy(
-                weightKg = weightKg,
-                actualReps = reps.coerceIn(0, 999)
-            )
-        )
+        repository.updateSetValues(set.id, weightKg, reps)
     }
 
     fun updateSetType(set: WorkoutSetEntity, nextType: SetType) = viewModelScope.launch {
-        repository.updateWorkoutSet(set.copy(setType = nextType.name))
+        repository.updateSetType(set.id, nextType)
     }
 
     fun updateSetRpe(set: WorkoutSetEntity, rpe: Double?) = viewModelScope.launch {
-        val clamped = rpe?.coerceIn(6.0, 10.0)
-        repository.updateWorkoutSet(set.copy(rpe = clamped))
+        repository.updateSetRpe(set.id, rpe)
     }
 
     fun generateWarmupSets(sessionExerciseId: Long) = viewModelScope.launch {
@@ -812,11 +841,13 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
                     @Suppress("DEPRECATION")
                     ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator?.vibrate(VibrationEffect.createOneShot(220L, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator?.vibrate(220L)
+                if (vibrator?.hasVibrator() == true) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vibrator.vibrate(VibrationEffect.createOneShot(220L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(220L)
+                    }
                 }
             }
         }
@@ -928,9 +959,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         showMessage("Meal plan updated")
     }
 
-    fun logWater(amountMl: Int, dateIso: String = FitnessRepository.todayIso()) = viewModelScope.launch {
+    fun logWater(amountMl: Int, dateIso: String = _todayIso.value) = viewModelScope.launch {
         repository.logWater(dateIso, amountMl)
-        showMessage("+${amountMl} ml water logged")
+        val formatted = com.example.data.model.UnitConverter.formatWater(amountMl, profile.value.unitEnum())
+        showMessage("+$formatted water logged")
     }
 
     fun deleteWaterLog(id: Long) = viewModelScope.launch {
@@ -945,7 +977,8 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteBodyProgress(id: Long) = viewModelScope.launch {
-        repository.deleteBodyProgress(id)
+        val deletedPhotoPath = repository.deleteBodyProgress(id)
+        backupManager.deleteLocalPhotoIfUnused(deletedPhotoPath)
         showMessage("Progress entry deleted")
     }
 

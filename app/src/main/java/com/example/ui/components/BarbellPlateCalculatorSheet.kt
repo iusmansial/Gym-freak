@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.ui.theme.KinetiqThemeExtras
@@ -159,6 +161,7 @@ fun BarbellPlateCalculatorSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -371,9 +374,9 @@ fun BarbellPlateCalculatorSheet(
                                 val widthDp = when {
                                     kgApprox >= 24.0 -> 24.dp
                                     kgApprox >= 19.0 -> 22.dp
-                                    kgApprox >= 14.0 -> 19.dp
-                                    kgApprox >= 9.0 -> 16.dp
-                                    else -> 13.dp
+                                    kgApprox >= 14.0 -> 20.dp
+                                    kgApprox >= 9.0 -> 18.dp
+                                    else -> 18.dp
                                 }
                                 val color = plateColor(plateWt, isMetric)
                                 val textColor = if (kgApprox in 4.5..18.9) Color.Black else Color.White
@@ -391,10 +394,14 @@ fun BarbellPlateCalculatorSheet(
                                     ) {
                                         Text(
                                             text = formatPlateNumber(plateWt),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = if (formatPlateNumber(plateWt).length >= 3) 8.5.sp else 10.sp,
+                                                letterSpacing = 0.sp
+                                            ),
                                             color = textColor,
                                             textAlign = TextAlign.Center,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }

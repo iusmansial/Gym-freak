@@ -184,6 +184,18 @@ interface WorkoutSessionDao {
     @Update
     suspend fun updateSet(set: WorkoutSetEntity)
 
+    @Query("UPDATE workout_sets SET isCompleted = :isCompleted, completedAtMillis = :completedAtMillis WHERE id = :setId")
+    suspend fun updateSetCompletion(setId: Long, isCompleted: Boolean, completedAtMillis: Long?)
+
+    @Query("UPDATE workout_sets SET weightKg = :weightKg, actualReps = :actualReps WHERE id = :setId")
+    suspend fun updateSetValues(setId: Long, weightKg: Double?, actualReps: Int)
+
+    @Query("UPDATE workout_sets SET setType = :setType WHERE id = :setId")
+    suspend fun updateSetType(setId: Long, setType: String)
+
+    @Query("UPDATE workout_sets SET rpe = :rpe WHERE id = :setId")
+    suspend fun updateSetRpe(setId: Long, rpe: Double?)
+
     @Query("DELETE FROM workout_sets WHERE id = :id")
     suspend fun deleteSetById(id: Long)
 
@@ -303,6 +315,9 @@ interface BodyProgressDao {
 
     @Query("SELECT * FROM body_progress ORDER BY dateIso DESC, recordedAtMillis DESC")
     suspend fun getAllOnce(): List<BodyProgressEntity>
+
+    @Query("SELECT * FROM body_progress WHERE id = :id")
+    suspend fun getById(id: Long): BodyProgressEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: BodyProgressEntity): Long

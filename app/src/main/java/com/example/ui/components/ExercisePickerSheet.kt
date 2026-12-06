@@ -177,7 +177,7 @@ fun ExercisePickerSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 420.dp, max = 660.dp)
+                .heightIn(max = 660.dp)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
@@ -416,7 +416,7 @@ fun ExercisePickerSheet(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.weight(1f, fill = true),
+                        modifier = Modifier.weight(1f, fill = false),
                         contentPadding = PaddingValues(
                             start = 20.dp,
                             end = 20.dp,

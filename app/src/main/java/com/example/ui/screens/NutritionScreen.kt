@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,7 @@ import com.example.data.local.UserProfileEntity
 import com.example.data.local.WaterLogEntity
 import com.example.data.model.MealType
 import com.example.data.model.UnitConverter
+import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
 import com.example.data.repository.MacroEstimate
 import com.example.ui.components.ActivityRing
@@ -120,7 +122,8 @@ fun NutritionScreen(
     onCopyDietDayToLog: (Int) -> Unit,
     onLogWater: (Int, String) -> Unit,
     onSaveTargets: (Int, Int, Int, Int, Int) -> Unit,
-    onQuickAddCalories: (MealType, String, Int, Double, Double, Double) -> Unit = { _, _, _, _, _, _ -> }
+    onQuickAddCalories: (MealType, String, Int, Double, Double, Double) -> Unit = { _, _, _, _, _, _ -> },
+    todayIso: String = FitnessRepository.todayIso()
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
@@ -157,7 +160,7 @@ fun NutritionScreen(
     }
 
     // Last 7 days calorie & hydration history
-    val last7Days = remember {
+    val last7Days = remember(todayIso) {
         val fmtIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val fmtShort = SimpleDateFormat("EEE", Locale.getDefault())
         (6 downTo 0).map { offset ->
@@ -230,6 +233,7 @@ fun NutritionScreen(
                 item(key = "date_strip", contentType = "date_strip") {
                     DateStripSelector(
                         selectedDateIso = selectedDateIso,
+                        todayIso = todayIso,
                         onShiftDays = { delta ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -370,22 +374,26 @@ fun NutritionScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "P ${macroSplit.first}% • C ${macroSplit.second}% • F ${macroSplit.third}%",
                                     style = NumericSmallStyle,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = if (proteinRemaining == 0) {
                                         "Protein goal reached"
                                     } else {
-                                        "${proteinRemaining}g protein to goal"
+                                        "${proteinRemaining}g P to goal"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (proteinRemaining == 0) extras.success else extras.protein
+                                    color = if (proteinRemaining == 0) extras.success else extras.protein,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.End
                                 )
                             }
                         }
@@ -483,15 +491,17 @@ fun NutritionScreen(
                     KinetiqCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(mealType.label, style = MaterialTheme.typography.titleMedium)
+                                Text(mealType.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                                 Text(
-                                    text = if (itemsForMeal.isEmpty()) "No items logged" else "$mealCals kcal • ${itemsForMeal.size} item${if (itemsForMeal.size > 1) "s" else ""}",
+                                    text = if (itemsForMeal.isEmpty()) "0 items" else "$mealCals kcal • ${itemsForMeal.size} item${if (itemsForMeal.size > 1) "s" else ""}",
                                     style = NumericSmallStyle,
-                                    color = if (itemsForMeal.isEmpty()) extras.textMuted else extras.calories
+                                    color = if (itemsForMeal.isEmpty()) extras.textMuted else extras.calories,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -514,7 +524,7 @@ fun NutritionScreen(
                                     border = BorderStroke(0.5.dp, extras.subtleBorder)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
@@ -527,7 +537,9 @@ fun NutritionScreen(
                                         Text(
                                             text = "Quick kcal",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -547,12 +559,12 @@ fun NutritionScreen(
                                     border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.4f))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(Icons.Rounded.Add, null, tint = extras.accent, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Food", style = MaterialTheme.typography.labelLarge, color = extras.accent)
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("Food", style = MaterialTheme.typography.labelLarge, color = extras.accent, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -651,7 +663,22 @@ fun NutritionScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf(200, 250, 500, 750).forEach { ml ->
+                            val waterOptions = if (unitSystem == UnitSystem.METRIC) {
+                                listOf(
+                                    Triple(200, "+200ml", "water_add_200"),
+                                    Triple(250, "+250ml", "water_add_250"),
+                                    Triple(500, "+500ml", "water_add_500"),
+                                    Triple(750, "+750ml", "water_add_750")
+                                )
+                            } else {
+                                listOf(
+                                    Triple(237, "+8 oz", "water_add_200"),
+                                    Triple(355, "+12 oz", "water_add_250"),
+                                    Triple(473, "+16 oz", "water_add_500"),
+                                    Triple(710, "+24 oz", "water_add_750")
+                                )
+                            }
+                            waterOptions.forEach { (ml, label, tag) ->
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
@@ -661,13 +688,13 @@ fun NutritionScreen(
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onLogWater(ml, selectedDateIso)
                                         }
-                                        .testTag("water_add_$ml"),
+                                        .testTag(tag),
                                     shape = KinetiqSquircleSmall,
                                     color = extras.hydrationContainer,
                                     border = BorderStroke(0.5.dp, extras.subtleBorder)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text("+${ml}ml", style = NumericSmallStyle, color = extras.hydration)
+                                        Text(label, style = NumericSmallStyle, color = extras.hydration)
                                     }
                                 }
                             }
@@ -753,7 +780,7 @@ fun NutritionScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(FitnessRepository.dayNameFull(selectedDietDay), style = MaterialTheme.typography.titleLarge)
                                     Text(
-                                        text = "$plannedCals kcal • P ${plannedP}g • C ${plannedC}g • F ${plannedF}g",
+                                        text = "$plannedCals kcal • P\u00A0${plannedP}g • C\u00A0${plannedC}g • F\u00A0${plannedF}g",
                                         style = NumericSmallStyle,
                                         color = extras.accent
                                     )
@@ -805,7 +832,7 @@ fun NutritionScreen(
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    "${slot.calories} kcal • P ${slot.proteinG.toInt()}g • C ${slot.carbsG.toInt()}g • F ${slot.fatG.toInt()}g",
+                                    "${slot.calories} kcal • P\u00A0${slot.proteinG.toInt()}g • C\u00A0${slot.carbsG.toInt()}g • F\u00A0${slot.fatG.toInt()}g",
                                     style = NumericSmallStyle,
                                     color = extras.calories
                                 )
@@ -899,34 +926,43 @@ fun NutritionScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(meal.mealTypeEnum().label.uppercase(), style = MaterialTheme.typography.labelSmall, color = extras.accent)
-                                    Text(meal.name, style = MaterialTheme.typography.titleMedium)
-                                }
+                                Text(
+                                    text = meal.mealTypeEnum().label.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extras.accent
+                                )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(
                                         onClick = {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onLogSavedMeal(meal.mealTypeEnum(), meal)
                                         },
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                                     ) {
                                         Text("Log", color = extras.accent, fontWeight = FontWeight.Bold)
                                     }
                                     IconButton(
                                         onClick = { onDeleteRecipe(meal) },
-                                        modifier = Modifier.size(48.dp)
+                                        modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(Icons.Rounded.DeleteOutline, "Delete recipe", tint = extras.textMuted, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
+                            Text(
+                                text = meal.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
                             if (meal.ingredientsSummary.isNotBlank()) {
                                 Text(meal.ingredientsSummary, style = MaterialTheme.typography.bodySmall, color = extras.textMuted)
                                 Spacer(modifier = Modifier.height(6.dp))
                             }
                             Text(
-                                "${meal.totalCalories} kcal • P ${meal.totalProteinG.toInt()}g • C ${meal.totalCarbsG.toInt()}g • F ${meal.totalFatG.toInt()}g",
+                                "${meal.totalCalories} kcal • P\u00A0${meal.totalProteinG.toInt()}g • C\u00A0${meal.totalCarbsG.toInt()}g • F\u00A0${meal.totalFatG.toInt()}g",
                                 style = NumericSmallStyle,
                                 color = extras.calories
                             )
@@ -937,8 +973,7 @@ fun NutritionScreen(
         }
     }
 
-    if (addFoodMealTarget != null) {
-        val mt = addFoodMealTarget!!
+    addFoodMealTarget?.let { mt ->
         AddFoodBottomSheet(
             mealType = mt,
             foods = foods,
@@ -987,8 +1022,7 @@ fun NutritionScreen(
         )
     }
 
-    if (editDietSlot != null) {
-        val (dow, mt) = editDietSlot!!
+    editDietSlot?.let { (dow, mt) ->
         val existing = dietPlanDays.firstOrNull { it.dayOfWeek == dow && it.mealTypeEnum() == mt }
         EditDietPlanMealDialog(
             dayOfWeek = dow,
@@ -1055,10 +1089,11 @@ private fun CalorieGaugeArc(
 @Composable
 private fun DateStripSelector(
     selectedDateIso: String,
+    todayIso: String,
     onShiftDays: (Int) -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
-    val isToday = selectedDateIso == FitnessRepository.todayIso()
+    val isToday = selectedDateIso == todayIso
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = KinetiqSquircleMedium,

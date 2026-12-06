@@ -13,7 +13,7 @@ val PrimaryInkLight = Color(0xFF111216)
 val SecondaryInkLight = Color(0xFF5A5D66)
 val TertiaryInkLight = Color(0xFF8A8D96)
 
-// --- 1. Obsidian Volt (Default Dark) ---
+// --- 1. Obsidian Volt (Dark) ---
 val ObsidianVoltCanvas = Color(0xFF08090C)
 val ObsidianVoltSurface = Color(0xFF12141B)
 val ObsidianVoltElevated = Color(0xFF1B1F2A)
@@ -30,54 +30,7 @@ val ObsidianVoltFat = Color(0xFFFFB020)
 val ObsidianVoltHydration = Color(0xFF7FA8C9)
 val ObsidianVoltHydrationContainer = Color(0xFF12202C)
 
-// --- 2. Carbon Ember (Equinox / Nike Pro Dark) ---
-val CarbonEmberCanvas = Color(0xFF09090C)
-val CarbonEmberSurface = Color(0xFF141418)
-val CarbonEmberElevated = Color(0xFF1E1E25)
-val CarbonEmberSurfaceHigh = Color(0xFF272730)
-val CarbonEmberTopRim = Color(0xFF32323D)
-val CarbonEmberAccent = Color(0xFFFF4F28)
-val CarbonEmberAccentContainer = Color(0xFF2B120B)
-val CarbonEmberGreen = Color(0xFF2AD17B)
-val CarbonEmberGreenContainer = Color(0xFF0B2618)
-val CarbonEmberCarbs = Color(0xFFF6F6F8)
-val CarbonEmberFat = Color(0xFFFFB020)
-val CarbonEmberHydration = Color(0xFF8E97A8)
-val CarbonEmberHydrationContainer = Color(0xFF1B1E24)
-
-// --- 3. Arctic Mint (Nordic Minimal Dark) ---
-val ArcticMintCanvas = Color(0xFF070B0E)
-val ArcticMintSurface = Color(0xFF10171D)
-val ArcticMintElevated = Color(0xFF18232C)
-val ArcticMintSurfaceHigh = Color(0xFF22303C)
-val ArcticMintTopRim = Color(0xFF2A3B49)
-val ArcticMintAccent = Color(0xFF2AF5A8)
-val ArcticMintAccentContainer = Color(0xFF08291E)
-val ArcticMintCalories = Color(0xFFFF8A3D)
-val ArcticMintCaloriesContainer = Color(0xFF2C190B)
-val ArcticMintCarbs = Color(0xFFF2F7FA)
-val ArcticMintFat = Color(0xFFFBBF24)
-val ArcticMintHydration = Color(0xFF7DA0B8)
-val ArcticMintHydrationContainer = Color(0xFF12212B)
-
-// --- 4. Midnight Cobalt (Strava / Peloton Dark) ---
-val MidnightCobaltCanvas = Color(0xFF080B12)
-val MidnightCobaltSurface = Color(0xFF111622)
-val MidnightCobaltElevated = Color(0xFF1A2233)
-val MidnightCobaltSurfaceHigh = Color(0xFF232D42)
-val MidnightCobaltTopRim = Color(0xFF2C3954)
-val MidnightCobaltAccent = Color(0xFF4D8BFF)
-val MidnightCobaltAccentContainer = Color(0xFF0E1D3B)
-val MidnightCobaltCalories = Color(0xFFFF6B4A)
-val MidnightCobaltCaloriesContainer = Color(0xFF2B1410)
-val MidnightCobaltGreen = Color(0xFF2CE688)
-val MidnightCobaltGreenContainer = Color(0xFF0B291B)
-val MidnightCobaltCarbs = Color(0xFFF4F7FC)
-val MidnightCobaltFat = Color(0xFFFFB020)
-val MidnightCobaltHydration = Color(0xFF8494B2)
-val MidnightCobaltHydrationContainer = Color(0xFF151D2C)
-
-// --- 5. Alabaster Studio (Light) ---
+// --- 2. Alabaster Studio (Light) ---
 val AlabasterCanvas = Color(0xFFF4F4F0)
 val AlabasterSurface = Color(0xFFFFFFFF)
 val AlabasterElevated = Color(0xFFEAEAE4)
@@ -152,81 +105,6 @@ val ObsidianVoltExtendedColors = KinetiqExtendedColors(
     heroGlow = ObsidianVoltAccent,
     textMuted = SecondaryInkDark,
     textTertiary = TertiaryInkDark,
-    isDark = true
-)
-
-val CarbonEmberExtendedColors = KinetiqExtendedColors(
-    accent = CarbonEmberAccent,
-    accentContainer = CarbonEmberAccentContainer,
-    onAccent = Color.White,
-    hydration = CarbonEmberHydration,
-    hydrationContainer = CarbonEmberHydrationContainer,
-    calories = CarbonEmberAccent,
-    caloriesContainer = CarbonEmberAccentContainer,
-    protein = CarbonEmberGreen,
-    proteinContainer = CarbonEmberGreenContainer,
-    carbs = CarbonEmberCarbs,
-    fat = CarbonEmberFat,
-    success = CarbonEmberGreen,
-    successContainer = CarbonEmberGreenContainer,
-    cardSurface = CarbonEmberSurface,
-    cardSurfaceElevated = CarbonEmberElevated,
-    subtleBorder = Color.White.copy(alpha = 0.08f),
-    cardRimTop = CarbonEmberTopRim,
-    cardRimBottom = Color.White.copy(alpha = 0.04f),
-    heroGlow = CarbonEmberAccent,
-    textMuted = Color(0xFF9496A1),
-    textTertiary = Color(0xFF606370),
-    isDark = true
-)
-
-val ArcticMintExtendedColors = KinetiqExtendedColors(
-    accent = ArcticMintAccent,
-    accentContainer = ArcticMintAccentContainer,
-    onAccent = ArcticMintCanvas,
-    hydration = ArcticMintHydration,
-    hydrationContainer = ArcticMintHydrationContainer,
-    calories = ArcticMintCalories,
-    caloriesContainer = ArcticMintCaloriesContainer,
-    protein = ArcticMintAccent,
-    proteinContainer = ArcticMintAccentContainer,
-    carbs = ArcticMintCarbs,
-    fat = ArcticMintFat,
-    success = ArcticMintAccent,
-    successContainer = ArcticMintAccentContainer,
-    cardSurface = ArcticMintSurface,
-    cardSurfaceElevated = ArcticMintElevated,
-    subtleBorder = Color.White.copy(alpha = 0.08f),
-    cardRimTop = ArcticMintTopRim,
-    cardRimBottom = Color.White.copy(alpha = 0.04f),
-    heroGlow = ArcticMintAccent,
-    textMuted = Color(0xFF8CA0B0),
-    textTertiary = Color(0xFF566878),
-    isDark = true
-)
-
-val MidnightCobaltExtendedColors = KinetiqExtendedColors(
-    accent = MidnightCobaltAccent,
-    accentContainer = MidnightCobaltAccentContainer,
-    onAccent = Color.White,
-    hydration = MidnightCobaltHydration,
-    hydrationContainer = MidnightCobaltHydrationContainer,
-    calories = MidnightCobaltCalories,
-    caloriesContainer = MidnightCobaltCaloriesContainer,
-    protein = MidnightCobaltGreen,
-    proteinContainer = MidnightCobaltGreenContainer,
-    carbs = MidnightCobaltCarbs,
-    fat = MidnightCobaltFat,
-    success = MidnightCobaltGreen,
-    successContainer = MidnightCobaltGreenContainer,
-    cardSurface = MidnightCobaltSurface,
-    cardSurfaceElevated = MidnightCobaltElevated,
-    subtleBorder = Color.White.copy(alpha = 0.08f),
-    cardRimTop = MidnightCobaltTopRim,
-    cardRimBottom = Color.White.copy(alpha = 0.04f),
-    heroGlow = MidnightCobaltAccent,
-    textMuted = Color(0xFF8E9BB5),
-    textTertiary = Color(0xFF586580),
     isDark = true
 )
 

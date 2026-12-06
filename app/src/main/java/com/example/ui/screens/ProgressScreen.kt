@@ -77,6 +77,7 @@ import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
 import com.example.ui.components.ChartPoint
+import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InteractiveMuscleMapCard
 import com.example.ui.components.KinetiqCard
@@ -111,7 +112,8 @@ fun ProgressScreen(
     onAddBodyProgress: (BodyProgressEntity, Uri?) -> Unit,
     onDeleteBodyProgress: (Long) -> Unit,
     muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap(),
-    muscleRecoveryMap: Map<MuscleGroup, MuscleRecoveryStatus> = emptyMap()
+    muscleRecoveryMap: Map<MuscleGroup, MuscleRecoveryStatus> = emptyMap(),
+    onShowMessage: (String) -> Unit = {}
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
@@ -120,6 +122,7 @@ fun ProgressScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var timeframeIdx by remember { mutableIntStateOf(0) } // 0 = Weekly, 1 = Monthly
     var showLogEntryDialog by remember { mutableStateOf(false) }
+    var deleteCheckInTarget by remember { mutableStateOf<BodyProgressEntity?>(null) }
 
     val totalWorkouts = remember(completedSessions) { completedSessions.size }
     val totalSets = remember(completedSessions) { completedSessions.sumOf { it.totalSetsCompleted } }
@@ -135,10 +138,11 @@ fun ProgressScreen(
         bodyProgress
             .filter { it.weightKg != null && it.dateIso >= cutoffIso }
             .sortedBy { it.dateIso }
-            .map {
+            .mapNotNull { entry ->
+                val weightKg = entry.weightKg ?: return@mapNotNull null
                 ChartPoint(
-                    label = it.dateIso.takeLast(5),
-                    value = UnitConverter.displayWeightValue(it.weightKg!!, unitSystem).toFloat()
+                    label = entry.dateIso.takeLast(5),
+                    value = UnitConverter.displayWeightValue(weightKg, unitSystem).toFloat()
                 )
             }
     }
@@ -377,7 +381,10 @@ fun ProgressScreen(
             1 -> {
                 val latest = remember(bodyProgress) { bodyProgress.firstOrNull() }
                 val photos = remember(bodyProgress) {
-                    bodyProgress.filter { !it.photoPath.isNullOrBlank() && File(it.photoPath).exists() }
+                    bodyProgress.filter { entry ->
+                        val path = entry.photoPath
+                        !path.isNullOrBlank() && runCatching { File(path).exists() }.getOrDefault(false)
+                    }
                 }
 
                 LazyColumn(
@@ -468,6 +475,7 @@ fun ProgressScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 photos.forEach { entry ->
+                                    val photoPath = entry.photoPath ?: return@forEach
                                     Surface(
                                         modifier = Modifier.width(140.dp),
                                         shape = KinetiqSquircleMedium,
@@ -476,7 +484,7 @@ fun ProgressScreen(
                                     ) {
                                         Column {
                                             AsyncImage(
-                                                model = File(entry.photoPath!!),
+                                                model = File(photoPath),
                                                 contentDescription = "Progress photo ${entry.dateIso}",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
@@ -529,7 +537,7 @@ fun ProgressScreen(
                                         Text(weightTxt, style = MaterialTheme.typography.titleMedium)
                                     }
                                     IconButton(
-                                        onClick = { onDeleteBodyProgress(entry.id) },
+                                        onClick = { deleteCheckInTarget = entry },
                                         modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Rounded.DeleteOutline, "Delete entry", tint = extras.textMuted)
@@ -696,7 +704,24 @@ fun ProgressScreen(
                 onAddBodyProgress(entity, uri)
                 showLogEntryDialog = false
             },
+            onPhotoPickerUnavailable = {
+                onShowMessage("No photo picker available on this device")
+            },
             onDismiss = { showLogEntryDialog = false }
+        )
+    }
+
+    deleteCheckInTarget?.let { target ->
+        ConfirmActionDialog(
+            title = "Delete Check-in?",
+            message = "Remove body check-in from ${target.dateIso}${if (!target.photoPath.isNullOrBlank()) " and its local photo" else ""}?",
+            confirmLabel = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                onDeleteBodyProgress(target.id)
+                deleteCheckInTarget = null
+            },
+            onDismiss = { deleteCheckInTarget = null }
         )
     }
 }
@@ -875,6 +900,7 @@ private fun MeasurementTile(label: String, value: String, modifier: Modifier = M
 private fun LogBodyCheckInDialog(
     unitSystem: UnitSystem,
     onSave: (BodyProgressEntity, Uri?) -> Unit,
+    onPhotoPickerUnavailable: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
@@ -966,7 +992,11 @@ private fun LogBodyCheckInDialog(
                 )
                 OutlinedButton(
                     onClick = {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        runCatching {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }.onFailure {
+                            onPhotoPickerUnavailable()
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -988,11 +1018,11 @@ private fun LogBodyCheckInDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val wKg = weight.toDoubleOrNull()?.let { UnitConverter.toKg(it, unitSystem) }
-                    val cCm = chest.toDoubleOrNull()?.let { UnitConverter.toCm(it, unitSystem) }
-                    val wstCm = waist.toDoubleOrNull()?.let { UnitConverter.toCm(it, unitSystem) }
-                    val aCm = arm.toDoubleOrNull()?.let { UnitConverter.toCm(it, unitSystem) }
-                    val lCm = leg.toDoubleOrNull()?.let { UnitConverter.toCm(it, unitSystem) }
+                    val wKg = weight.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toKg(it, unitSystem) }
+                    val cCm = chest.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+                    val wstCm = waist.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+                    val aCm = arm.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+                    val lCm = leg.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
                     if (wKg != null || cCm != null || wstCm != null || aCm != null || lCm != null || pickedPhotoUri != null) {
                         onSave(
                             BodyProgressEntity(

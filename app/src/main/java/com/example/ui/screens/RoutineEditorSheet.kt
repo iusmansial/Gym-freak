@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.RoutineExerciseEntity
 import com.example.data.local.WorkoutRoutineEntity
@@ -166,6 +167,7 @@ fun RoutineEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.92f)
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp)
@@ -260,7 +262,7 @@ fun RoutineEditorSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 310.dp),
+                        .weight(1f, fill = true),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(draftItems, key = { _, item -> item.uid }) { index, item ->
@@ -413,14 +415,14 @@ fun RoutineEditorSheet(
                                             )
                                             if (!item.exercise.isBodyweight) {
                                                 val displayVal = item.weightKg?.let {
-                                                    UnitConverter.displayWeightValue(it, unitSystem).toInt()
-                                                } ?: 0
-                                                TinyIntField(
+                                                    UnitConverter.displayWeightValue(it, unitSystem)
+                                                }
+                                                TinyDecimalField(
                                                     fieldKey = "${item.uid}_wt_$unitSystem",
                                                     label = unitSystem.weightUnit,
                                                     value = displayVal,
                                                     onChange = { v ->
-                                                        val kg = if (v <= 0) null else UnitConverter.toKg(v.toDouble(), unitSystem)
+                                                        val kg = if (v == null || v <= 0.0) null else UnitConverter.toKg(v, unitSystem)
                                                         draftItems[index] = draftItems[index].copy(weightKg = kg)
                                                     },
                                                     modifier = Modifier.weight(1f)
@@ -428,7 +430,7 @@ fun RoutineEditorSheet(
                                             }
                                             TinyIntField(
                                                 fieldKey = "${item.uid}_rest",
-                                                label = "Rest(s)",
+                                                label = "Rest",
                                                 value = item.restSeconds,
                                                 onChange = { v -> draftItems[index] = draftItems[index].copy(restSeconds = v) },
                                                 modifier = Modifier.weight(1f)
@@ -590,6 +592,56 @@ private fun TinyIntField(
         label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        textStyle = NumericSmallStyle,
+        shape = KinetiqSquircleSmall,
+        modifier = modifier.onFocusChanged { isFocused = it.isFocused }
+    )
+}
+
+private fun formatRoutineWeight(value: Double?): String {
+    if (value == null || value <= 0.0) return ""
+    return if (value % 1.0 == 0.0) value.toInt().toString()
+    else String.format(Locale.US, "%.1f", value)
+}
+
+@Composable
+private fun TinyDecimalField(
+    fieldKey: Any,
+    label: String,
+    value: Double?,
+    onChange: (Double?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    var text by remember(fieldKey) { mutableStateOf(formatRoutineWeight(value)) }
+
+    LaunchedEffect(value, isFocused) {
+        if (!isFocused) {
+            val expected = formatRoutineWeight(value)
+            if (text != expected) text = expected
+        }
+    }
+
+    OutlinedTextField(
+        value = text,
+        onValueChange = { raw ->
+            val sanitized = buildString {
+                var seenDot = false
+                for (ch in raw) {
+                    if (ch.isDigit()) append(ch)
+                    else if (ch == '.' && !seenDot) {
+                        seenDot = true
+                        append(ch)
+                    }
+                    if (length >= 6) break
+                }
+            }
+            text = sanitized
+            onChange(sanitized.toDoubleOrNull())
+        },
+        label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         textStyle = NumericSmallStyle,
         shape = KinetiqSquircleSmall,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused }

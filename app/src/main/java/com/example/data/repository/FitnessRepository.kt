@@ -280,17 +280,14 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         weightKg: Double,
         activityLevel: ActivityLevel,
         goal: FitnessGoal
-    ): MacroEstimate {
-        // Mifflin-St Jeor equation (general estimate, not medical advice)
-        val bmr = (10.0 * weightKg) + (6.25 * heightCm) - (5.0 * age) + if (isMale) 5.0 else -161.0
-        val tdee = bmr * activityLevel.multiplier
-        val calories = (tdee + goal.calorieDelta).coerceIn(1300.0, 5000.0).roundToInt()
-        val proteinG = (weightKg * 2.0).roundToInt().coerceIn(70, 300)
-        val fatG = ((calories * 0.27) / 9.0).roundToInt().coerceIn(40, 150)
-        val remainingCalories = (calories - (proteinG * 4) - (fatG * 9)).coerceAtLeast(120)
-        val carbsG = (remainingCalories / 4.0).roundToInt()
-        return MacroEstimate(calories, proteinG, carbsG, fatG)
-    }
+    ): MacroEstimate = Companion.calculateRecommendedTargets(
+        age = age,
+        isMale = isMale,
+        heightCm = heightCm,
+        weightKg = weightKg,
+        activityLevel = activityLevel,
+        goal = goal
+    )
 
     // --- Training Plans, Routines & Weekly Schedule ---
     suspend fun createTrainingPlan(name: String, description: String, activate: Boolean): Long {
@@ -490,6 +487,22 @@ class FitnessRepository(private val db: KinetiqDatabase) {
 
     suspend fun updateWorkoutSet(set: WorkoutSetEntity) {
         sessionDao.updateSet(set)
+    }
+
+    suspend fun updateSetCompletion(setId: Long, isCompleted: Boolean, completedAtMillis: Long?) {
+        sessionDao.updateSetCompletion(setId, isCompleted, completedAtMillis)
+    }
+
+    suspend fun updateSetValues(setId: Long, weightKg: Double?, actualReps: Int) {
+        sessionDao.updateSetValues(setId, weightKg, actualReps.coerceIn(0, 999))
+    }
+
+    suspend fun updateSetType(setId: Long, setType: SetType) {
+        sessionDao.updateSetType(setId, setType.name)
+    }
+
+    suspend fun updateSetRpe(setId: Long, rpe: Double?) {
+        sessionDao.updateSetRpe(setId, rpe?.coerceIn(6.0, 10.0))
     }
 
     suspend fun addSetToSessionExercise(sessionExerciseId: Long, isBodyweight: Boolean) {
@@ -979,7 +992,11 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         }
     }
 
-    suspend fun deleteBodyProgress(id: Long) = progressDao.deleteById(id)
+    suspend fun deleteBodyProgress(id: Long): String? {
+        val existing = progressDao.getById(id)
+        progressDao.deleteById(id)
+        return existing?.photoPath
+    }
 
     // --- Reset Data ---
     suspend fun resetAllData() = withContext(Dispatchers.IO) {
@@ -999,6 +1016,25 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     private fun round1(value: Double): Double = (value * 10.0).roundToInt() / 10.0
 
     companion object {
+        fun calculateRecommendedTargets(
+            age: Int,
+            isMale: Boolean,
+            heightCm: Double,
+            weightKg: Double,
+            activityLevel: ActivityLevel,
+            goal: FitnessGoal
+        ): MacroEstimate {
+            // Mifflin-St Jeor equation (general estimate, not medical advice)
+            val bmr = (10.0 * weightKg) + (6.25 * heightCm) - (5.0 * age) + if (isMale) 5.0 else -161.0
+            val tdee = bmr * activityLevel.multiplier
+            val calories = (tdee + goal.calorieDelta).coerceIn(1300.0, 5000.0).roundToInt()
+            val proteinG = (weightKg * 2.0).roundToInt().coerceIn(70, 300)
+            val fatG = ((calories * 0.27) / 9.0).roundToInt().coerceIn(40, 150)
+            val remainingCalories = (calories - (proteinG * 4) - (fatG * 9)).coerceAtLeast(120)
+            val carbsG = (remainingCalories / 4.0).roundToInt()
+            return MacroEstimate(calories, proteinG, carbsG, fatG)
+        }
+
         private val isoFormat = ThreadLocal.withInitial {
             SimpleDateFormat("yyyy-MM-dd", Locale.US)
         }
