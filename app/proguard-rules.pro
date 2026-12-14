@@ -36,6 +36,8 @@
     <init>(android.app.Application);
 }
 
-# Jetpack Compose & Material3 runtime safety
--keepclassmembers class androidx.compose.** { *; }
+# Stored enum name lookups (Room + JSON backup)
+-keep enum com.example.data.model.** { *; }
+
+# Jetpack Compose & Material3 rely on official consumer ProGuard rules bundled in their AARs
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement

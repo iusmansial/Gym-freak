@@ -1,0 +1,6 @@
+# Place optimized looping exercise clips here:
+#   <motion_type>.mp4        (hardware-decoded, API 24+, supports 0.5x/1x speed + phase seeking)
+#   <motion_type>_dark.mp4   (optional dark-stage variant for Obsidian Volt theme)
+#   <motion_type>.webp       (optional transparent Animated WebP for API 28+)
+#
+# Example filenames: bench_press.mp4, incline_press.mp4, push_up.mp4, dip.mp4, chest_fly.mp4, pull_up.mp4, squat.mp4

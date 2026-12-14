@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,20 +157,8 @@ private fun onboardingSwatchFor(mode: ThemeMode, systemDark: Boolean): Onboardin
     }
 }
 
-private fun sanitizeDecimal(raw: String, maxLen: Int = 6): String {
-    var hasDot = false
-    val sb = StringBuilder()
-    for (ch in raw) {
-        if (ch.isDigit()) {
-            sb.append(ch)
-        } else if (ch == '.' && !hasDot) {
-            hasDot = true
-            sb.append(ch)
-        }
-        if (sb.length >= maxLen) break
-    }
-    return sb.toString()
-}
+private fun sanitizeDecimal(raw: String, maxLen: Int = 6): String =
+    UnitConverter.sanitizeDecimalInput(raw, maxLen)
 
 private fun formatHeightForInput(cm: Double, unitSystem: UnitSystem): String {
     val v = if (unitSystem == UnitSystem.METRIC) cm else cm * UnitConverter.CM_TO_IN
@@ -193,43 +182,43 @@ fun OnboardingScreen(
     val haptics = LocalHapticFeedback.current
     val systemDark = isSystemInDarkTheme()
 
-    var currentStep by remember { mutableIntStateOf(0) }
-    var showPrivacySheet by remember { mutableStateOf(false) }
+    var currentStep by rememberSaveable { mutableIntStateOf(0) }
+    var showPrivacySheet by rememberSaveable { mutableStateOf(false) }
 
     // Step 1: Identity, Theme & Units
-    var nameInput by remember {
+    var nameInput by rememberSaveable {
         mutableStateOf(if (initialProfile.name == "Athlete") "" else initialProfile.name)
     }
-    var selectedTheme by remember(initialProfile.themeMode) {
+    var selectedTheme by rememberSaveable(initialProfile.themeMode) {
         mutableStateOf(initialProfile.themeEnum())
     }
-    var unitSystem by remember { mutableStateOf(initialProfile.unitEnum()) }
+    var unitSystem by rememberSaveable { mutableStateOf(initialProfile.unitEnum()) }
 
     // Step 2: Training Goal, Experience, Equipment, Days/Week
-    var selectedGoal by remember { mutableStateOf(initialProfile.goalEnum()) }
-    var selectedExperience by remember { mutableStateOf(initialProfile.experienceEnum()) }
-    var selectedEquipment by remember { mutableStateOf(initialProfile.equipmentAccessEnum()) }
-    var daysPerWeek by remember { mutableIntStateOf(4) }
+    var selectedGoal by rememberSaveable { mutableStateOf(initialProfile.goalEnum()) }
+    var selectedExperience by rememberSaveable { mutableStateOf(initialProfile.experienceEnum()) }
+    var selectedEquipment by rememberSaveable { mutableStateOf(initialProfile.equipmentAccessEnum()) }
+    var daysPerWeek by rememberSaveable { mutableIntStateOf(4) }
 
     // Step 3: Body Metrics & Nutrition Plan
-    var isMale by remember { mutableStateOf(initialProfile.isMale) }
-    var ageText by remember { mutableStateOf(initialProfile.age.toString()) }
-    var heightCmCanonical by remember { mutableStateOf(initialProfile.heightCm) }
-    var weightKgCanonical by remember { mutableStateOf(initialProfile.currentWeightKg) }
-    var heightText by remember(unitSystem) {
+    var isMale by rememberSaveable { mutableStateOf(initialProfile.isMale) }
+    var ageText by rememberSaveable { mutableStateOf(initialProfile.age.toString()) }
+    var heightCmCanonical by rememberSaveable { mutableStateOf(initialProfile.heightCm) }
+    var weightKgCanonical by rememberSaveable { mutableStateOf(initialProfile.currentWeightKg) }
+    var heightText by rememberSaveable(unitSystem) {
         mutableStateOf(formatHeightForInput(heightCmCanonical, unitSystem))
     }
-    var weightText by remember(unitSystem) {
+    var weightText by rememberSaveable(unitSystem) {
         mutableStateOf(formatWeightForInput(weightKgCanonical, unitSystem))
     }
-    var selectedActivity by remember { mutableStateOf(initialProfile.activityEnum()) }
+    var selectedActivity by rememberSaveable { mutableStateOf(initialProfile.activityEnum()) }
 
     // Step 4: Program Templates
     val templates = remember { SeedData.programTemplates() }
     val recommendedTemplateId = remember(selectedGoal, selectedExperience, selectedEquipment, daysPerWeek) {
         SeedData.recommendTemplateId(selectedGoal, selectedExperience, selectedEquipment, daysPerWeek)
     }
-    var manualTemplateId by remember(selectedGoal, selectedExperience, selectedEquipment, daysPerWeek) {
+    var manualTemplateId by rememberSaveable(selectedGoal, selectedExperience, selectedEquipment, daysPerWeek) {
         mutableStateOf<String?>(null)
     }
     val activeTemplateId = manualTemplateId ?: recommendedTemplateId
@@ -866,7 +855,7 @@ private fun OnboardingStepIdentity(
                         }
                         Column {
                             Text(
-                                text = "100% Offline • Privacy Policy",
+                                text = "Privacy Policy",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
@@ -874,7 +863,7 @@ private fun OnboardingStepIdentity(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Zero accounts, zero cloud, zero trackers",
+                                text = "Local-first logs • Zero accounts • Ad-supported",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extras.success
                             )
@@ -949,7 +938,7 @@ private fun OnboardingStepGoalAndExperience(
                             val sub = when (goal) {
                                 FitnessGoal.BUILD_MUSCLE -> "+300 kcal surplus"
                                 FitnessGoal.LOSE_FAT -> "-400 kcal fat cut"
-                                FitnessGoal.RECOMP -> "-150 kcal lean shift"
+                                FitnessGoal.RECOMP -> "-150 kcal recomp"
                                 FitnessGoal.MAINTAIN -> "Maintenance baseline"
                             }
                             Surface(
@@ -1467,32 +1456,27 @@ private fun OnboardingStepProgramPreview(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = template.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (isRecommended) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = extras.successContainer
-                                ) {
-                                    Text(
-                                        text = "Best Match",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = extras.success,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
+                        if (isRecommended) {
+                            Surface(
+                                shape = CircleShape,
+                                color = extras.successContainer
+                            ) {
+                                Text(
+                                    text = "Best Match",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extras.success,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
                             }
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
+                        Text(
+                            text = template.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (selected) extras.accent else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "${template.daysPerWeek} days/wk • ${template.equipmentAccess.label} • ${template.level.label}",
@@ -1540,7 +1524,7 @@ private fun OnboardingStepProgramPreview(
                     icon = Icons.Rounded.Restaurant,
                     tint = extras.calories,
                     title = "Frictionless Nutrition",
-                    body = "Track calories, protein, carbs, fats, and hydration offline with saved meals and quick-kcal entry."
+                    body = "Track calories, protein, carbs, fats, and hydration with saved meals and quick-kcal entry."
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 HowItWorksBullet(

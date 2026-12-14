@@ -1,5 +1,6 @@
 package com.example.ui.navigation
 
+import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -9,8 +10,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,9 +37,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -53,6 +54,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ads.KinetiqAdManager
 import com.example.data.local.WorkoutSetEntity
 import com.example.data.model.SetType
 import com.example.ui.components.BottomGlassFadeVeil
@@ -72,6 +74,7 @@ import com.example.ui.screens.WorkoutCompletionDialog
 import com.example.ui.screens.WorkoutsScreen
 import com.example.ui.theme.KinetiqTheme
 import com.example.ui.theme.KinetiqThemeExtras
+import com.example.ui.theme.findActivity
 import com.example.ui.theme.ObsidianVoltCanvas
 import com.example.ui.viewmodel.FitnessViewModel
 import com.example.ui.viewmodel.RestTimerState
@@ -115,11 +118,37 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
     val completionSummary by vm.completionSummary.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val latestIsProfileLoaded by rememberUpdatedState(isProfileLoaded)
+    val latestShowOnboarding by rememberUpdatedState(showOnboarding)
+    val latestHasActiveSession by rememberUpdatedState(activeSession != null)
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm) {
+        var wasStopped = true
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                vm.refreshCurrentDateIfNeeded()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (activity?.isChangingConfigurations != true) {
+                        wasStopped = true
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    vm.refreshCurrentDateIfNeeded()
+                    KinetiqAdManager.preloadAll(context)
+                    if (wasStopped && latestIsProfileLoaded) {
+                        wasStopped = false
+                        activity?.let { act ->
+                            KinetiqAdManager.showAppOpenAdIfAvailable(
+                                activity = act,
+                                hasCompletedOnboarding = !latestShowOnboarding,
+                                isWorkoutActive = latestHasActiveSession
+                            )
+                        }
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -188,11 +217,10 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                 onSkip = { vm.completeOnboarding(profile.copy(hasCompletedOnboarding = true), null) }
             )
         } else {
-            Box(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val useRail = maxWidth >= 680.dp
                 val systemNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val bottomClearance = if (useRail) 0.dp else 94.dp + systemNavBottom
+                val bottomClearance = if (useRail) systemNavBottom else 94.dp + systemNavBottom
 
                 CompositionLocalProvider(LocalBottomBarClearance provides bottomClearance) {
                     Row(modifier = Modifier.fillMaxSize()) {
@@ -356,7 +384,8 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     onDeleteBodyProgress = remember(vm) { { vm.deleteBodyProgress(it) } },
                                     muscleVolumeThisWeek = muscleVolumeThisWeek,
                                     muscleRecoveryMap = muscleRecoveryMap,
-                                    onShowMessage = remember(vm) { { msg -> vm.showMessage(msg) } }
+                                    onShowMessage = remember(vm) { { msg -> vm.showMessage(msg) } },
+                                    todayIso = todayIso
                                 )
                             }
 
@@ -388,32 +417,11 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                 )
                             }
-
-                            val snackbarExtras = KinetiqThemeExtras.colors
-                            SnackbarHost(
-                                hostState = snackbarHostState,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(
-                                        bottom = if (useRail) 16.dp else bottomClearance,
-                                        start = 16.dp,
-                                        end = 16.dp
-                                    )
-                            ) { data ->
-                                Snackbar(
-                                    snackbarData = data,
-                                    shape = KinetiqSquircleMedium,
-                                    containerColor = snackbarExtras.cardSurfaceElevated,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    actionColor = snackbarExtras.accent
-                                )
-                            }
                         }
                     }
                 }
-            }
 
-            // Full-Screen Live Workout Focus Overlay
+                // Full-Screen Live Workout Focus Overlay
             AnimatedVisibility(
                 visible = showLiveWorkout && activeSession != null,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -469,14 +477,45 @@ fun KinetiqApp(vm: FitnessViewModel = viewModel()) {
                 }
             }
 
-            // Completion Summary Celebration Modal
-            completionSummary?.let { summary ->
-                WorkoutCompletionDialog(
-                    summary = summary,
-                    unitSystem = profile.unitEnum(),
-                    onDismiss = { vm.dismissCompletionSummary() }
-                )
-            }
+                // Root-level SnackbarHost rendered above both main content and LiveWorkoutScreen overlay
+                val snackbarExtras = KinetiqThemeExtras.colors
+                val isLiveOverlayVisible = showLiveWorkout && activeSession != null
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            bottom = if (isLiveOverlayVisible || useRail) 16.dp + systemNavBottom else bottomClearance,
+                            start = 16.dp,
+                            end = 16.dp
+                        )
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = KinetiqSquircleMedium,
+                        containerColor = snackbarExtras.cardSurfaceElevated,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        actionColor = snackbarExtras.accent
+                    )
+                }
+
+                // Completion Summary Celebration Modal
+                completionSummary?.let { summary ->
+                    WorkoutCompletionDialog(
+                        summary = summary,
+                        unitSystem = profile.unitEnum(),
+                        onDismiss = {
+                            val finishedDuration = summary.durationSeconds
+                            vm.dismissCompletionSummary()
+                            activity?.let { act ->
+                                KinetiqAdManager.showWorkoutFinishInterstitialIfReady(
+                                    activity = act,
+                                    workoutDurationSeconds = finishedDuration
+                                )
+                            }
+                        }
+                    )
+                }
             }
         }
     }

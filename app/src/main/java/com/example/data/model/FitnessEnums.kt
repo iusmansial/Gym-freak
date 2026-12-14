@@ -129,14 +129,38 @@ object UnitConverter {
     const val ML_TO_OZ = 0.033814
 
     fun formatWeight(kg: Double, unitSystem: UnitSystem): String {
+        val safeKg = if (kg.isFinite()) kg else 0.0
         return if (unitSystem == UnitSystem.METRIC) {
-            val formatted = if (kg % 1.0 == 0.0) kg.toInt().toString() else String.format(Locale.US, "%.1f", kg)
+            val rounded2 = kotlin.math.round(safeKg * 100.0) / 100.0
+            val formatted = when {
+                rounded2 % 1.0 == 0.0 -> rounded2.toInt().toString()
+                kotlin.math.abs((rounded2 * 10.0) - kotlin.math.round(rounded2 * 10.0)) < 1e-6 ->
+                    String.format(Locale.US, "%.1f", rounded2)
+                else -> String.format(Locale.US, "%.2f", rounded2)
+            }
             "$formatted kg"
         } else {
-            val lb = kg * KG_TO_LB
+            val lb = safeKg * KG_TO_LB
             val formatted = String.format(Locale.US, "%.1f", lb)
             "$formatted lb"
         }
+    }
+
+    fun sanitizeDecimalInput(raw: String, maxLength: Int = 6): String {
+        val out = StringBuilder(raw.length.coerceAtMost(maxLength))
+        var seenDot = false
+        for (c in raw) {
+            if (out.length >= maxLength) break
+            val asciiDigit = Character.digit(c, 10)
+            when {
+                asciiDigit in 0..9 -> out.append(('0'.code + asciiDigit).toChar())
+                (c == '.' || c == ',' || c == '\u066B') && !seenDot -> {
+                    seenDot = true
+                    out.append('.')
+                }
+            }
+        }
+        return out.toString()
     }
 
     fun displayWeightValue(kg: Double, unitSystem: UnitSystem): Double {

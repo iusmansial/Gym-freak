@@ -150,7 +150,7 @@ object ProGymAnalytics {
     }
 
     fun generateWarmupRamp(workingWeightKg: Double, unitSystem: UnitSystem): List<WarmupSetSpec> {
-        if (workingWeightKg <= 0.0) return emptyList()
+        if (!workingWeightKg.isFinite() || workingWeightKg <= 0.0) return emptyList()
         val workingDisplay = UnitConverter.displayWeightValue(workingWeightKg, unitSystem)
         val step = if (unitSystem == UnitSystem.METRIC) 2.5 else 5.0
         val minDisplay = if (unitSystem == UnitSystem.METRIC) 5.0 else 10.0

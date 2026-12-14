@@ -6,9 +6,11 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.backup.BackupManager
@@ -178,6 +180,8 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _recoveryClockMillis = MutableStateFlow(System.currentTimeMillis())
+
     val personalRecords: StateFlow<List<ExerciseRecord>> = combine(
         completedSessions,
         allSessionExercises,
@@ -185,7 +189,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     ) { sessions, sessionExercises, sets ->
         val sessionMap = sessions.associateBy { it.id }
         val setsBySe = sets
-            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP && it.actualReps > 0 }
             .groupBy { it.sessionExerciseId }
 
         val grouped = sessionExercises
@@ -200,13 +204,14 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
             var totalSets = 0
             val pointsByDate = linkedMapOf<String, Double>()
 
-            seList.sortedBy { sessionMap[it.sessionId]?.startTimeMillis ?: 0L }.forEach { se ->
+            val sortedSeList = seList.sortedBy { sessionMap[it.sessionId]?.startTimeMillis ?: 0L }
+            sortedSeList.forEach { se ->
                 val dateIso = sessionMap[se.sessionId]?.dateIso ?: return@forEach
                 val completed = setsBySe[se.id].orEmpty()
                 totalSets += completed.size
                 completed.forEach { s ->
-                    val wt = s.weightKg ?: 0.0
-                    val epley = if (wt > 0.0) wt * (1.0 + s.actualReps / 30.0) else s.actualReps.toDouble()
+                    val wt = s.weightKg?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                    val epley = estimateOneRepMax(wt, s.actualReps)
                     if (epley > best1Rm || (epley == best1Rm && s.actualReps > bestReps)) {
                         best1Rm = epley
                         bestWeight = wt
@@ -214,14 +219,13 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
                         bestDate = dateIso
                     }
                     val currentDayBest = pointsByDate[dateIso] ?: 0.0
-                    val metric = if (wt > 0.0) epley else s.actualReps.toDouble()
-                    if (metric > currentDayBest) {
-                        pointsByDate[dateIso] = metric
+                    if (epley > currentDayBest) {
+                        pointsByDate[dateIso] = epley
                     }
                 }
             }
             if (totalSets == 0) return@mapNotNull null
-            val sample = seList.last()
+            val sample = sortedSeList.last()
             ExerciseRecord(
                 exerciseId = exerciseId,
                 exerciseName = sample.exerciseName,
@@ -293,7 +297,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         if (sessions.isEmpty() || sessionExercises.isEmpty()) return@combine emptyMap()
         val sessionTimes = sessions.associate { it.id to it.startTimeMillis }
         val completedSetsBySe = sets
-            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP && it.actualReps > 0 }
             .groupBy { it.sessionExerciseId }
         val unit = userProfile.unitEnum()
 
@@ -355,13 +359,14 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         completedSessions,
         allSessionExercises,
         allWorkoutSets,
-        _todayIso
-    ) { sessions, sessionExercises, sets, _ ->
+        _todayIso,
+        _recoveryClockMillis
+    ) { sessions, sessionExercises, sets, _, nowMillis ->
         ProGymAnalytics.computeMuscleRecoveryMap(
             completedSessions = sessions,
             sessionExercises = sessionExercises,
             allSets = sets,
-            nowMillis = System.currentTimeMillis(),
+            nowMillis = nowMillis,
             weekStartIso = FitnessRepository.dateIsoOffset(-6)
         )
     }
@@ -372,7 +377,9 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         allSessionExercises,
         allWorkoutSets
     ) { sessionExercises, sets ->
-        val seToSession = sessionExercises.associate { it.id to it.sessionId }
+        val seToSession = sessionExercises
+            .filter { !it.isSkipped }
+            .associate { it.id to it.sessionId }
         val rpesBySession = HashMap<Long, MutableList<Double>>()
         sets.forEach { s ->
             val rpe = s.rpe
@@ -387,6 +394,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private var lastSyncedSessionId: Long? = null
+    private var lastSyncedStatus: SessionStatus? = null
+    private var sessionAnchorBaseSeconds: Long = 0L
+    private var sessionAnchorRealtimeMs: Long = 0L
+    private var restEndRealtimeMs: Long = 0L
     private var activeToneGenerator: ToneGenerator? = null
     private var toneReleaseJob: Job? = null
 
@@ -399,56 +410,93 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.rawProfileFlow.collect { loadedProfile ->
                 if (loadedProfile != null) {
-                    startupPrefs.edit()
-                        .putString("startup_theme_mode", loadedProfile.themeEnum().name)
-                        .apply()
+                    startupPrefs.edit {
+                        putString("startup_theme_mode", loadedProfile.themeEnum().name)
+                    }
                 }
             }
         }
 
-        // Sync elapsed seconds whenever an active session is restored from DB
+        // Sync elapsed seconds whenever an active session is restored or pause state changes
         viewModelScope.launch {
             activeSession.collect { session ->
                 if (session == null) {
                     lastSyncedSessionId = null
+                    lastSyncedStatus = null
+                    sessionAnchorBaseSeconds = 0L
+                    sessionAnchorRealtimeMs = 0L
                     _activeElapsedSeconds.value = 0L
-                } else if (session.id != lastSyncedSessionId) {
-                    lastSyncedSessionId = session.id
-                    val baseSeconds = if (session.durationSeconds > 0L) {
-                        session.durationSeconds
-                    } else {
-                        ((System.currentTimeMillis() - session.startTimeMillis) / 1000L).coerceAtLeast(0L)
+                } else {
+                    val status = session.statusEnum()
+                    if (session.id != lastSyncedSessionId) {
+                        lastSyncedSessionId = session.id
+                        lastSyncedStatus = status
+                        val baseSeconds = if (session.durationSeconds > 0L || status == SessionStatus.PAUSED) {
+                            session.durationSeconds
+                        } else {
+                            ((System.currentTimeMillis() - session.startTimeMillis) / 1000L).coerceAtLeast(0L)
+                        }
+                        sessionAnchorBaseSeconds = baseSeconds
+                        sessionAnchorRealtimeMs = SystemClock.elapsedRealtime()
+                        _activeElapsedSeconds.value = baseSeconds
+                    } else if (status != lastSyncedStatus) {
+                        if (status == SessionStatus.ACTIVE) {
+                            sessionAnchorBaseSeconds = _activeElapsedSeconds.value
+                            sessionAnchorRealtimeMs = SystemClock.elapsedRealtime()
+                        }
+                        lastSyncedStatus = status
                     }
-                    _activeElapsedSeconds.value = baseSeconds
                 }
             }
         }
 
-        // 1-second unified workout & rest timer ticker
+        // Elapsed-realtime anchored workout & rest timer ticker (accurate across Doze/screen-off)
         viewModelScope.launch {
-            var persistCounter = 0
+            var lastPersistedAtSec = -1L
+            var recoveryTicks = 0
             while (true) {
                 delay(1000L)
-                val session = activeSession.value
-                if (session != null && session.statusEnum() == SessionStatus.ACTIVE) {
-                    val next = _activeElapsedSeconds.value + 1L
-                    _activeElapsedSeconds.value = next
-                    persistCounter++
-                    if (persistCounter >= 10) {
-                        persistCounter = 0
-                        repository.persistActiveSessionDuration(session, next)
+                syncTimersFromClock(persistIfDue = { session, elapsed ->
+                    if (lastPersistedAtSec < 0L || elapsed - lastPersistedAtSec >= 10L) {
+                        lastPersistedAtSec = elapsed
+                        viewModelScope.launch {
+                            repository.persistActiveSessionDuration(session, elapsed)
+                        }
                     }
+                })
+                recoveryTicks++
+                if (recoveryTicks >= 900) {
+                    recoveryTicks = 0
+                    _recoveryClockMillis.value = System.currentTimeMillis()
                 }
+            }
+        }
+    }
 
-                val timer = _restTimer.value
-                if (timer.isActive && !timer.isPaused) {
-                    if (timer.remainingSeconds > 1) {
-                        _restTimer.update { it.copy(remainingSeconds = it.remainingSeconds - 1) }
-                    } else {
-                        _restTimer.update { it.copy(isActive = false, remainingSeconds = 0) }
-                        triggerRestCompleteFeedback()
-                    }
+    private fun syncTimersFromClock(
+        persistIfDue: ((WorkoutSessionEntity, Long) -> Unit)? = null
+    ) {
+        val nowRealtime = SystemClock.elapsedRealtime()
+        val session = activeSession.value
+        if (session != null && session.statusEnum() == SessionStatus.ACTIVE && sessionAnchorRealtimeMs > 0L) {
+            val elapsed = (sessionAnchorBaseSeconds + ((nowRealtime - sessionAnchorRealtimeMs) / 1000L))
+                .coerceAtLeast(sessionAnchorBaseSeconds)
+            _activeElapsedSeconds.value = elapsed
+            persistIfDue?.invoke(session, elapsed)
+        }
+
+        val timer = _restTimer.value
+        if (timer.isActive && !timer.isPaused && restEndRealtimeMs > 0L) {
+            val remainingMs = restEndRealtimeMs - nowRealtime
+            if (remainingMs > 0L) {
+                val remSec = ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                if (remSec != timer.remainingSeconds) {
+                    _restTimer.update { it.copy(remainingSeconds = remSec) }
                 }
+            } else {
+                restEndRealtimeMs = 0L
+                _restTimer.update { it.copy(isActive = false, remainingSeconds = 0) }
+                triggerRestCompleteFeedback()
             }
         }
     }
@@ -462,6 +510,8 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
                 _selectedNutritionDate.value = currentToday
             }
         }
+        _recoveryClockMillis.value = System.currentTimeMillis()
+        syncTimersFromClock()
     }
 
     fun clearSnackbar() {
@@ -483,11 +533,11 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch {
-        repository.updateProfile(profile.value.copy(themeMode = mode.name))
+        repository.setThemeMode(mode)
     }
 
     fun setUnitSystem(unitSystem: UnitSystem) = viewModelScope.launch {
-        repository.updateProfile(profile.value.copy(unitSystem = unitSystem.name))
+        repository.setUnitSystem(unitSystem)
     }
 
     fun completeOnboarding(updatedProfile: UserProfileEntity, selectedTemplateId: String?) = viewModelScope.launch {
@@ -496,7 +546,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun reopenOnboarding() = viewModelScope.launch {
-        repository.updateProfile(profile.value.copy(hasCompletedOnboarding = false))
+        repository.setHasCompletedOnboarding(false)
     }
 
     fun applyProgramTemplate(templateId: String) = viewModelScope.launch {
@@ -528,8 +578,11 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteTrainingPlan(planId: Long) = viewModelScope.launch {
-        repository.deleteTrainingPlan(planId)
-        showMessage("Training plan removed")
+        if (repository.deleteTrainingPlan(planId)) {
+            showMessage("Training plan removed")
+        } else {
+            showMessage("At least one training plan must remain")
+        }
     }
 
     fun saveRoutine(
@@ -604,35 +657,50 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun startWorkoutFromRoutine(routineId: Long) = viewModelScope.launch {
-        if (activeSession.value != null) {
+        val currentActive = activeSession.value
+        if (currentActive != null) {
             _showLiveWorkout.value = true
             return@launch
         }
         val id = repository.startWorkoutFromRoutine(routineId)
         if (id != null) {
-            _activeElapsedSeconds.value = 0L
+            if (activeSession.value?.id != id) {
+                sessionAnchorBaseSeconds = 0L
+                sessionAnchorRealtimeMs = SystemClock.elapsedRealtime()
+                _activeElapsedSeconds.value = 0L
+            }
             _showLiveWorkout.value = true
         }
     }
 
     fun startQuickWorkout() = viewModelScope.launch {
-        if (activeSession.value != null) {
+        val currentActive = activeSession.value
+        if (currentActive != null) {
             _showLiveWorkout.value = true
             return@launch
         }
-        repository.startQuickEmptyWorkout()
-        _activeElapsedSeconds.value = 0L
+        val id = repository.startQuickEmptyWorkout()
+        if (activeSession.value?.id != id) {
+            sessionAnchorBaseSeconds = 0L
+            sessionAnchorRealtimeMs = SystemClock.elapsedRealtime()
+            _activeElapsedSeconds.value = 0L
+        }
         _showLiveWorkout.value = true
     }
 
     fun repeatWorkoutSession(sessionId: Long) = viewModelScope.launch {
-        if (activeSession.value != null) {
+        val currentActive = activeSession.value
+        if (currentActive != null) {
             _showLiveWorkout.value = true
             return@launch
         }
         val newId = repository.repeatSession(sessionId)
         if (newId != null) {
-            _activeElapsedSeconds.value = 0L
+            if (activeSession.value?.id != newId) {
+                sessionAnchorBaseSeconds = 0L
+                sessionAnchorRealtimeMs = SystemClock.elapsedRealtime()
+                _activeElapsedSeconds.value = 0L
+            }
             _showLiveWorkout.value = true
             showMessage("Repeated workout started")
         }
@@ -744,34 +812,38 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
 
     fun togglePauseWorkout() = viewModelScope.launch {
         val session = activeSession.value ?: return@launch
+        syncTimersFromClock()
         val isPaused = session.statusEnum() == SessionStatus.PAUSED
         repository.setSessionPaused(session, !isPaused, _activeElapsedSeconds.value)
     }
 
     fun finishActiveWorkout(notes: String = "") = viewModelScope.launch {
         val session = activeSession.value ?: return@launch
+        syncTimersFromClock()
         val priorRecords = personalRecords.value.associate { it.exerciseId to it.estimated1RmKg }
 
         val completed = repository.finishSession(session, _activeElapsedSeconds.value, notes)
+        restEndRealtimeMs = 0L
         _restTimer.value = RestTimerState()
         _showLiveWorkout.value = false
 
-        // Count newly broken PRs in this session (excluding warm-up sets)
+        // Count newly broken PRs in this session (excluding warm-up & 0-rep sets)
         val currentSessionExercises = allSessionExercises.value.filter { it.sessionId == session.id && !it.isSkipped }
         val setsBySe = allWorkoutSets.value
-            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }
+            .filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP && it.actualReps > 0 }
             .groupBy { it.sessionExerciseId }
         val brokenPrNames = mutableListOf<String>()
         currentSessionExercises.forEach { se ->
             val oldBest = priorRecords[se.exerciseId] ?: 0.0
             val sessionBest = setsBySe[se.id].orEmpty().maxOfOrNull { s ->
-                val wt = s.weightKg ?: 0.0
-                if (wt > 0.0) wt * (1.0 + s.actualReps / 30.0) else s.actualReps.toDouble()
+                val wt = s.weightKg?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                estimateOneRepMax(wt, s.actualReps)
             } ?: 0.0
             if (sessionBest > oldBest && sessionBest > 0.0) {
                 brokenPrNames += se.exerciseName
             }
         }
+        val distinctBroken = brokenPrNames.distinct()
 
         val updatedCompletedDates = (completedSessions.value.map { it.dateIso } + completed.dateIso).toSet()
         val streakDays = calculateStreakDays(updatedCompletedDates, FitnessRepository.todayIso()).coerceAtLeast(1)
@@ -781,15 +853,16 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
             durationSeconds = completed.durationSeconds,
             setsCompleted = completed.totalSetsCompleted,
             totalVolumeKg = completed.totalVolumeKg,
-            newPrCount = brokenPrNames.size,
+            newPrCount = distinctBroken.size,
             streakDays = streakDays,
-            brokenPrExercises = brokenPrNames.distinct()
+            brokenPrExercises = distinctBroken
         )
     }
 
     fun cancelActiveWorkout() = viewModelScope.launch {
         val session = activeSession.value ?: return@launch
         repository.cancelSession(session.id)
+        restEndRealtimeMs = 0L
         _restTimer.value = RestTimerState()
         _showLiveWorkout.value = false
         showMessage("Workout cancelled")
@@ -803,6 +876,7 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     // --- Rest Timer Controls ---
     fun startRestTimer(seconds: Int, label: String = "Rest") {
         val safe = seconds.coerceIn(10, 600)
+        restEndRealtimeMs = SystemClock.elapsedRealtime() + safe * 1000L
         _restTimer.value = RestTimerState(
             isActive = true,
             isPaused = false,
@@ -817,15 +891,28 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
             if (!state.isActive) return@update state
             val nextRem = (state.remainingSeconds + deltaSeconds).coerceIn(5, 600)
             val nextTotal = maxOf(state.totalSeconds, nextRem)
+            if (!state.isPaused) {
+                restEndRealtimeMs = SystemClock.elapsedRealtime() + nextRem * 1000L
+            }
             state.copy(remainingSeconds = nextRem, totalSeconds = nextTotal)
         }
     }
 
     fun toggleRestTimerPause() {
-        _restTimer.update { if (it.isActive) it.copy(isPaused = !it.isPaused) else it }
+        _restTimer.update { state ->
+            if (!state.isActive) return@update state
+            val nowPaused = !state.isPaused
+            if (!nowPaused) {
+                restEndRealtimeMs = SystemClock.elapsedRealtime() + state.remainingSeconds * 1000L
+            } else {
+                restEndRealtimeMs = 0L
+            }
+            state.copy(isPaused = nowPaused)
+        }
     }
 
     fun skipRestTimer() {
+        restEndRealtimeMs = 0L
         _restTimer.value = RestTimerState()
     }
 
@@ -900,8 +987,9 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         carbsG: Double = 0.0,
         fatG: Double = 0.0
     ) = viewModelScope.launch {
-        repository.quickAddCalories(dateIso, mealType, label, calories, proteinG, carbsG, fatG)
-        showMessage("Logged ${label.trim().ifEmpty { "Quick Add" }}")
+        if (repository.quickAddCalories(dateIso, mealType, label, calories, proteinG, carbsG, fatG)) {
+            showMessage("Logged ${label.trim().ifEmpty { "Quick Add" }}")
+        }
     }
 
     fun quickAddCalories(
@@ -960,9 +1048,10 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun logWater(amountMl: Int, dateIso: String = _todayIso.value) = viewModelScope.launch {
-        repository.logWater(dateIso, amountMl)
-        val formatted = com.example.data.model.UnitConverter.formatWater(amountMl, profile.value.unitEnum())
-        showMessage("+$formatted water logged")
+        if (repository.logWater(dateIso, amountMl)) {
+            val formatted = com.example.data.model.UnitConverter.formatWater(amountMl, profile.value.unitEnum())
+            showMessage("+$formatted water logged")
+        }
     }
 
     fun deleteWaterLog(id: Long) = viewModelScope.launch {
@@ -973,7 +1062,11 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     fun addBodyProgress(entry: BodyProgressEntity, pickedPhotoUri: Uri?) = viewModelScope.launch {
         val storedPath = pickedPhotoUri?.let { backupManager.copyPickedPhotoToInternalStorage(it) }
         repository.addBodyProgress(entry.copy(photoPath = storedPath))
-        showMessage("Progress entry saved locally")
+        if (pickedPhotoUri != null && storedPath == null) {
+            showMessage("Entry saved, but photo could not be copied")
+        } else {
+            showMessage("Progress entry saved locally")
+        }
     }
 
     fun deleteBodyProgress(id: Long) = viewModelScope.launch {
@@ -995,6 +1088,16 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     fun importBackup(uri: Uri) = viewModelScope.launch {
         val result = backupManager.importFromUri(uri)
         if (result.isSuccess) {
+            repository.ensureSeeded()
+            restEndRealtimeMs = 0L
+            lastSyncedSessionId = null
+            lastSyncedStatus = null
+            sessionAnchorBaseSeconds = 0L
+            sessionAnchorRealtimeMs = 0L
+            _activeElapsedSeconds.value = 0L
+            _restTimer.value = RestTimerState()
+            _showLiveWorkout.value = false
+            _completionSummary.value = null
             showMessage("Personal data restored successfully")
         } else {
             showMessage("Import failed: ${result.exceptionOrNull()?.message ?: "Invalid file"}")
@@ -1004,8 +1107,15 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
     fun resetAllData() = viewModelScope.launch {
         backupManager.deleteAllLocalPhotos()
         repository.resetAllData()
+        restEndRealtimeMs = 0L
+        lastSyncedSessionId = null
+        lastSyncedStatus = null
+        sessionAnchorBaseSeconds = 0L
+        sessionAnchorRealtimeMs = 0L
+        _activeElapsedSeconds.value = 0L
         _restTimer.value = RestTimerState()
         _showLiveWorkout.value = false
+        _completionSummary.value = null
         showMessage("Application data reset to defaults")
     }
 
@@ -1014,6 +1124,14 @@ class FitnessViewModel(application: Application) : AndroidViewModel(application)
         previousPerformanceMap.value[exerciseId]
 
     companion object {
+        fun estimateOneRepMax(weightKg: Double, actualReps: Int): Double {
+            if (actualReps <= 0 || !weightKg.isFinite()) return 0.0
+            return when {
+                weightKg <= 0.0 -> actualReps.toDouble()
+                actualReps == 1 -> weightKg
+                else -> weightKg * (1.0 + actualReps / 30.0)
+            }
+        }
         fun calculateStreakDays(completedDatesIso: Set<String>, todayIso: String): Int {
             if (completedDatesIso.isEmpty()) return 0
             val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }

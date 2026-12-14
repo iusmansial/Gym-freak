@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -162,21 +164,21 @@ fun NutritionScreen(
     // Last 7 days calorie & hydration history
     val last7Days = remember(todayIso) {
         val fmtIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val fmtShort = SimpleDateFormat("EEE", Locale.getDefault())
+        val fmtShort = SimpleDateFormat("EEE", Locale.US)
         (6 downTo 0).map { offset ->
             val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
             fmtIso.format(cal.time) to fmtShort.format(cal.time).take(2)
         }
     }
     val calorieHistoryBars = remember(mealLogs, last7Days) {
-        last7Days.map { (iso, label) ->
-            ChartPoint(label, mealLogs.filter { it.dateIso == iso }.sumOf { it.calories }.toFloat())
-        }
+        val caloriesByDay = HashMap<String, Int>(mealLogs.size)
+        mealLogs.forEach { m -> caloriesByDay[m.dateIso] = (caloriesByDay[m.dateIso] ?: 0) + m.calories }
+        last7Days.map { (iso, label) -> ChartPoint(label, (caloriesByDay[iso] ?: 0).toFloat()) }
     }
     val hydrationHistoryBars = remember(waterLogs, last7Days) {
-        last7Days.map { (iso, label) ->
-            ChartPoint(label, waterLogs.filter { it.dateIso == iso }.sumOf { it.amountMl }.toFloat())
-        }
+        val waterByDay = HashMap<String, Int>(waterLogs.size)
+        waterLogs.forEach { w -> waterByDay[w.dateIso] = (waterByDay[w.dateIso] ?: 0) + w.amountMl }
+        last7Days.map { (iso, label) -> ChartPoint(label, (waterByDay[iso] ?: 0).toFloat()) }
     }
 
     Column(
@@ -226,6 +228,7 @@ fun NutritionScreen(
 
         when (selectedTab) {
             0 -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -741,6 +744,7 @@ fun NutritionScreen(
                 val plannedF = remember(plannedMealsForDay) { plannedMealsForDay.sumOf { it.fatG }.toInt() }
 
                 LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -748,26 +752,36 @@ fun NutritionScreen(
                         KinetiqCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 (1..7).forEach { dow ->
                                     val isSel = dow == selectedDietDay
                                     Box(
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSel) extras.accent else extras.cardSurfaceElevated)
-                                            .clickable {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                selectedDietDay = dow
-                                            },
+                                        modifier = Modifier.weight(1f),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = FitnessRepository.dayNameShort(dow).take(2),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isSel) extras.onAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .sizeIn(maxWidth = 40.dp, maxHeight = 40.dp)
+                                                .aspectRatio(1f)
+                                                .clip(CircleShape)
+                                                .background(if (isSel) extras.accent else extras.cardSurfaceElevated)
+                                                .clickable {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selectedDietDay = dow
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = FitnessRepository.dayNameShort(dow).take(2),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = if (isSel) extras.onAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -866,6 +880,7 @@ fun NutritionScreen(
 
             // Tab 2: Saved Meals & Custom Recipes
             2 -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {

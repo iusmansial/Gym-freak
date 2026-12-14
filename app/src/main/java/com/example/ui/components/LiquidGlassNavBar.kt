@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -64,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.KinetiqThemeExtras
@@ -211,6 +215,59 @@ fun LiquidGlassNavBar(
     val isDark = extras.isDark
     val capsuleShadowColor = if (isDark) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.09f)
 
+    // Pre-cache invariant brushes to keep sliding spring animation allocation-free
+    val capsuleBaseBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF141720).copy(alpha = 0.96f),
+                    Color(0xFF0E1016).copy(alpha = 0.97f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFF3F3EE).copy(alpha = 0.96f),
+                    Color(0xFFEBEBE5).copy(alpha = 0.97f)
+                )
+            )
+        }
+    }
+    val pillBaseBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF283245).copy(alpha = 0.94f),
+                    Color(0xFF1A202D).copy(alpha = 0.96f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFFDFEFE),
+                    Color(0xFFF2F5F8)
+                )
+            )
+        }
+    }
+    val pillInsetRimBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colorStops = if (isDark) {
+                arrayOf(
+                    0.00f to Color.White.copy(alpha = 0.42f),
+                    0.45f to Color.White.copy(alpha = 0.12f),
+                    1.00f to Color.White.copy(alpha = 0.28f)
+                )
+            } else {
+                arrayOf(
+                    0.00f to Color.White,
+                    0.50f to Color.White.copy(alpha = 0.45f),
+                    1.00f to Color.White.copy(alpha = 0.92f)
+                )
+            }
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -224,11 +281,13 @@ fun LiquidGlassNavBar(
         val horizontalInsetPx = with(density) { horizontalInsetDp.toPx() }
         val pillOverhangDp = 3.dp
         val pillOverhangPx = with(density) { pillOverhangDp.toPx() }
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val capsuleHeightDp = if (density.fontScale >= 1.25f) 68.dp else 64.dp
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(capsuleHeightDp)
                 .shadow(
                     elevation = if (isDark) 14.dp else 8.dp,
                     shape = LiquidCapsuleShape,
@@ -237,14 +296,15 @@ fun LiquidGlassNavBar(
                 )
                 .clip(LiquidCapsuleShape)
                 .onSizeChanged { containerWidthPx = it.width.toFloat() }
-                .pointerInput(destinations.size) {
+                .pointerInput(destinations.size, isRtl) {
                     detectHorizontalDragGestures(
                         onDragStart = { startOffset ->
                             val count = latestDestinations.size
                             if (count <= 1 || containerWidthPx <= 0f) return@detectHorizontalDragGestures
                             val usableW = (containerWidthPx - horizontalInsetPx * 2f).coerceAtLeast(1f)
                             val slotW = usableW / count
-                            val rawFrac = ((startOffset.x - horizontalInsetPx - slotW * 0.5f) / slotW)
+                            val logicalX = if (isRtl) (containerWidthPx - startOffset.x) else startOffset.x
+                            val rawFrac = ((logicalX - horizontalInsetPx - slotW * 0.5f) / slotW)
                                 .coerceIn(0f, (count - 1).toFloat())
                             isScrubbing = true
                             scrubFraction = rawFrac
@@ -258,7 +318,8 @@ fun LiquidGlassNavBar(
                             if (count <= 1 || containerWidthPx <= 0f) return@detectHorizontalDragGestures
                             val usableW = (containerWidthPx - horizontalInsetPx * 2f).coerceAtLeast(1f)
                             val slotW = usableW / count
-                            val rawFrac = ((change.position.x - horizontalInsetPx - slotW * 0.5f) / slotW)
+                            val logicalX = if (isRtl) (containerWidthPx - change.position.x) else change.position.x
+                            val rawFrac = ((logicalX - horizontalInsetPx - slotW * 0.5f) / slotW)
                                 .coerceIn(0f, (count - 1).toFloat())
                             scrubFraction = rawFrac
                             val hovered = rawFrac.roundToInt().coerceIn(0, count - 1)
@@ -284,22 +345,7 @@ fun LiquidGlassNavBar(
                     val corner = CornerRadius(32.dp.toPx(), 32.dp.toPx())
 
                     // High-density recessed frosted dock (no ghost text; lets raised crystal pill pop)
-                    val baseBrush = if (isDark) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF141720).copy(alpha = 0.96f),
-                                Color(0xFF0E1016).copy(alpha = 0.97f)
-                            )
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFFF3F3EE).copy(alpha = 0.96f),
-                                Color(0xFFEBEBE5).copy(alpha = 0.97f)
-                            )
-                        )
-                    }
-                    drawRoundRect(brush = baseBrush, cornerRadius = corner)
+                    drawRoundRect(brush = capsuleBaseBrush, cornerRadius = corner)
 
                     // Single subtle hairline edge
                     val rimColor = if (isDark) {
@@ -355,24 +401,7 @@ fun LiquidGlassNavBar(
                             val yRatio = if (size.width > 0f) (size.height / size.width).coerceAtLeast(0.1f) else 1f
 
                             // 1. Base crystal fill
-                            drawRoundRect(
-                                brush = if (isDark) {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xFF283245).copy(alpha = 0.94f),
-                                            Color(0xFF1A202D).copy(alpha = 0.96f)
-                                        )
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xFFFDFEFE),
-                                            Color(0xFFF2F5F8)
-                                        )
-                                    )
-                                },
-                                cornerRadius = lensCorner
-                            )
+                            drawRoundRect(brush = pillBaseBrush, cornerRadius = lensCorner)
 
                             // 2. 3D elliptical bowl curvature — rounds ALL 4 borders backward into depth
                             withTransform({
@@ -413,7 +442,7 @@ fun LiquidGlassNavBar(
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = (if (isDark) 0.28f else 0.96f) + scrubGlowBoost * 0.06f),
+                                        Color.White.copy(alpha = ((if (isDark) 0.28f else 0.96f) + scrubGlowBoost * 0.06f).coerceIn(0f, 1f)),
                                         Color.White.copy(alpha = if (isDark) 0.06f else 0.28f),
                                         Color.Transparent
                                     ),
@@ -430,7 +459,7 @@ fun LiquidGlassNavBar(
                             drawRoundRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = (if (isDark) 0.22f else 0.72f) + scrubGlowBoost * 0.14f),
+                                        Color.White.copy(alpha = ((if (isDark) 0.22f else 0.72f) + scrubGlowBoost * 0.14f).coerceIn(0f, 1f)),
                                         Color.Transparent
                                     ),
                                     center = Offset(glintCenterX, size.height * 0.18f),
@@ -454,21 +483,7 @@ fun LiquidGlassNavBar(
                             val insetRim = 1.6.dp.toPx()
                             val insetCorner = CornerRadius(27.4.dp.toPx(), 27.4.dp.toPx())
                             drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colorStops = if (isDark) {
-                                        arrayOf(
-                                            0.00f to Color.White.copy(alpha = 0.42f),
-                                            0.45f to Color.White.copy(alpha = 0.12f),
-                                            1.00f to Color.White.copy(alpha = 0.28f)
-                                        )
-                                    } else {
-                                        arrayOf(
-                                            0.00f to Color.White,
-                                            0.50f to Color.White.copy(alpha = 0.45f),
-                                            1.00f to Color.White.copy(alpha = 0.92f)
-                                        )
-                                    }
-                                ),
+                                brush = pillInsetRimBrush,
                                 topLeft = Offset(insetRim, insetRim),
                                 size = Size(
                                     (size.width - insetRim * 2f).coerceAtLeast(0f),
@@ -562,7 +577,7 @@ fun LiquidGlassNavBar(
                                 color = contentTint,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Clip
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -611,41 +626,49 @@ fun LiquidGlassNavigationRail(
                 .fillMaxHeight()
                 .background(railBrush)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-            destinations.forEachIndexed { index, dest ->
-                val selected = index == selectedIndex
-                NavigationRailItem(
-                    selected = selected,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectDestination(dest.route)
-                    },
-                    icon = {
-                        Icon(
-                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                            contentDescription = dest.label,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = dest.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
+                destinations.forEachIndexed { index, dest ->
+                    val selected = index == selectedIndex
+                    NavigationRailItem(
+                        selected = selected,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectDestination(dest.route)
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                modifier = Modifier.size(22.dp)
                             )
-                        )
-                    },
-                    colors = NavigationRailItemDefaults.colors(
-                        selectedIconColor = extras.accent,
-                        selectedTextColor = extras.accent,
-                        unselectedIconColor = extras.textMuted,
-                        unselectedTextColor = extras.textMuted,
-                        indicatorColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5DF)
-                    ),
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("nav_${dest.route}")
-                )
+                        },
+                        label = {
+                            Text(
+                                text = dest.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                            )
+                        },
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = extras.accent,
+                            selectedTextColor = extras.accent,
+                            unselectedIconColor = extras.textMuted,
+                            unselectedTextColor = extras.textMuted,
+                            indicatorColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5DF)
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("nav_${dest.route}")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
         VerticalDivider(

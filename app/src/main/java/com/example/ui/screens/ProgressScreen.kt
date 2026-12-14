@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,11 +53,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -65,9 +69,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ads.KinetiqAdManager
 import com.example.data.local.BodyProgressEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.local.WorkoutSessionEntity
@@ -98,6 +105,8 @@ import com.example.ui.theme.NumericLargeStyle
 import com.example.ui.theme.NumericMediumStyle
 import com.example.ui.theme.NumericSmallStyle
 import com.example.ui.viewmodel.ExerciseRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -113,30 +122,70 @@ fun ProgressScreen(
     onDeleteBodyProgress: (Long) -> Unit,
     muscleVolumeThisWeek: Map<MuscleGroup, Int> = emptyMap(),
     muscleRecoveryMap: Map<MuscleGroup, MuscleRecoveryStatus> = emptyMap(),
-    onShowMessage: (String) -> Unit = {}
+    onShowMessage: (String) -> Unit = {},
+    todayIso: String = FitnessRepository.todayIso()
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
     val bottomClearance = LocalBottomBarClearance.current
     val unitSystem = profile.unitEnum()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var timeframeIdx by remember { mutableIntStateOf(0) } // 0 = Weekly, 1 = Monthly
-    var showLogEntryDialog by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var timeframeIdx by rememberSaveable { mutableIntStateOf(0) } // 0 = Weekly, 1 = Monthly
+    var showLogEntryDialog by rememberSaveable { mutableStateOf(false) }
     var deleteCheckInTarget by remember { mutableStateOf<BodyProgressEntity?>(null) }
+
+    // Hoisted & saveable body check-in state + photo picker so rotation/process-recreation
+    // while the system Photo Picker is open never drops the picked photo or typed values.
+    var checkInWeight by rememberSaveable { mutableStateOf("") }
+    var checkInChest by rememberSaveable { mutableStateOf("") }
+    var checkInWaist by rememberSaveable { mutableStateOf("") }
+    var checkInArm by rememberSaveable { mutableStateOf("") }
+    var checkInLeg by rememberSaveable { mutableStateOf("") }
+    var checkInNotes by rememberSaveable { mutableStateOf("") }
+    var pickedPhotoUriString by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun resetCheckInForm() {
+        checkInWeight = ""
+        checkInChest = ""
+        checkInWaist = ""
+        checkInArm = ""
+        checkInLeg = ""
+        checkInNotes = ""
+        pickedPhotoUriString = null
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedPhotoUriString = uri.toString()
+            showLogEntryDialog = true
+        }
+    }
 
     val totalWorkouts = remember(completedSessions) { completedSessions.size }
     val totalSets = remember(completedSessions) { completedSessions.sumOf { it.totalSetsCompleted } }
     val totalVolumeKg = remember(completedSessions) { completedSessions.sumOf { it.totalVolumeKg } }
 
-    val cutoffIso = remember(timeframeIdx) {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, if (timeframeIdx == 0) -7 else -30)
+    val baseCal = remember(todayIso) {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+        Calendar.getInstance().apply {
+            runCatching { fmt.parse(todayIso) }.getOrNull()?.let { parsed ->
+                time = parsed
+            }
+        }
+    }
+
+    val cutoffIso = remember(timeframeIdx, todayIso) {
+        val cal = (baseCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, if (timeframeIdx == 0) -7 else -30)
+        }
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
-    val filteredWeights = remember(bodyProgress, cutoffIso, unitSystem) {
+    val filteredWeights = remember(bodyProgress, cutoffIso, todayIso, unitSystem) {
         bodyProgress
-            .filter { it.weightKg != null && it.dateIso >= cutoffIso }
+            .filter { it.weightKg != null && it.dateIso >= cutoffIso && it.dateIso <= todayIso }
             .sortedBy { it.dateIso }
             .mapNotNull { entry ->
                 val weightKg = entry.weightKg ?: return@mapNotNull null
@@ -147,20 +196,20 @@ fun ProgressScreen(
             }
     }
 
-    val volumeBars = remember(completedSessions, timeframeIdx, unitSystem) {
+    val volumeBars = remember(completedSessions, timeframeIdx, unitSystem, todayIso) {
         val fmtIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         if (timeframeIdx == 0) {
-            val fmtShort = SimpleDateFormat("EEE", Locale.getDefault())
+            val fmtShort = SimpleDateFormat("EEE", Locale.US)
             (6 downTo 0).map { offset ->
-                val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
+                val cal = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
                 val iso = fmtIso.format(cal.time)
                 val vol = completedSessions.filter { it.dateIso == iso }.sumOf { it.totalVolumeKg }
                 ChartPoint(fmtShort.format(cal.time).take(2), UnitConverter.displayWeightValue(vol, unitSystem).toFloat())
             }
         } else {
             (3 downTo 0).map { weekOffset ->
-                val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -(weekOffset + 1) * 7 + 1) }
-                val endCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -weekOffset * 7) }
+                val startCal = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -(weekOffset + 1) * 7 + 1) }
+                val endCal = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -weekOffset * 7) }
                 val startIso = fmtIso.format(startCal.time)
                 val endIso = fmtIso.format(endCal.time)
                 val vol = completedSessions
@@ -170,6 +219,8 @@ fun ProgressScreen(
             }
         }
     }
+
+    val overviewListState = rememberLazyListState()
 
     Column(
         modifier = Modifier
@@ -190,7 +241,7 @@ fun ProgressScreen(
             )
             Surface(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = 44.dp)
                     .clip(KinetiqSquircleSmall)
                     .pressScaleClickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -199,15 +250,20 @@ fun ProgressScreen(
                     .testTag("progress_log_body_btn"),
                 shape = KinetiqSquircleSmall,
                 color = extras.accentContainer,
-                border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.4f))
+                border = BorderStroke(0.75.dp, extras.accent.copy(alpha = 0.5f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, null, tint = extras.accent, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Add, null, tint = extras.accent, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Check-in", style = MaterialTheme.typography.labelLarge, color = extras.accent)
+                    Text(
+                        "Check-in",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = extras.accent
+                    )
                 }
             }
         }
@@ -229,6 +285,8 @@ fun ProgressScreen(
         when (selectedTab) {
             // TAB 0: OVERVIEW
             0 -> LazyColumn(
+                state = overviewListState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -244,30 +302,56 @@ fun ProgressScreen(
                 }
 
                 item(key = "overview_timeframe", contentType = "overview_timeframe") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Weekly", "Monthly").forEachIndexed { idx, label ->
-                            val selected = timeframeIdx == idx
-                            Surface(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
-                                    .clip(KinetiqSquircleSmall)
-                                    .pressScaleClickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        timeframeIdx = idx
-                                    },
-                                shape = KinetiqSquircleSmall,
-                                color = if (selected) extras.accentContainer else extras.cardSurface,
-                                border = BorderStroke(0.5.dp, if (selected) extras.accent else extras.subtleBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PERFORMANCE TRENDS",
+                            style = MaterialTheme.typography.labelMedium,
+                            letterSpacing = 1.0.sp,
+                            color = extras.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = KinetiqSquircleSmall,
+                            color = extras.cardSurface,
+                            border = BorderStroke(0.5.dp, extras.subtleBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) extras.accent else extras.textMuted
-                                    )
+                                listOf("Weekly", "Monthly").forEachIndexed { idx, label ->
+                                    val selected = timeframeIdx == idx
+                                    Surface(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 32.dp)
+                                            .clip(KinetiqSquircleSmall)
+                                            .pressScaleClickable(scaleDown = 0.96f) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                timeframeIdx = idx
+                                            },
+                                        shape = KinetiqSquircleSmall,
+                                        color = if (selected) extras.accentContainer else Color.Transparent,
+                                        border = if (selected) BorderStroke(0.75.dp, extras.accent.copy(alpha = 0.7f)) else null
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) extras.accent else extras.textMuted
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -380,14 +464,17 @@ fun ProgressScreen(
             // TAB 1: BODY MEASUREMENTS & LOCAL PHOTOS
             1 -> {
                 val latest = remember(bodyProgress) { bodyProgress.firstOrNull() }
-                val photos = remember(bodyProgress) {
-                    bodyProgress.filter { entry ->
-                        val path = entry.photoPath
-                        !path.isNullOrBlank() && runCatching { File(path).exists() }.getOrDefault(false)
+                val photos by produceState(initialValue = emptyList<BodyProgressEntity>(), key1 = bodyProgress) {
+                    value = withContext(Dispatchers.IO) {
+                        bodyProgress.filter { entry ->
+                            val path = entry.photoPath
+                            !path.isNullOrBlank() && runCatching { File(path).exists() }.getOrDefault(false)
+                        }
                     }
                 }
 
                 LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -579,6 +666,7 @@ fun ProgressScreen(
                     )
                 } else {
                     LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -699,15 +787,38 @@ fun ProgressScreen(
     if (showLogEntryDialog) {
         LogBodyCheckInDialog(
             unitSystem = unitSystem,
+            todayIso = todayIso,
+            weight = checkInWeight,
+            onWeightChange = { checkInWeight = it },
+            chest = checkInChest,
+            onChestChange = { checkInChest = it },
+            waist = checkInWaist,
+            onWaistChange = { checkInWaist = it },
+            arm = checkInArm,
+            onArmChange = { checkInArm = it },
+            leg = checkInLeg,
+            onLegChange = { checkInLeg = it },
+            notes = checkInNotes,
+            onNotesChange = { checkInNotes = it },
+            pickedPhotoUri = pickedPhotoUriString?.let { runCatching { Uri.parse(it) }.getOrNull() },
+            onLaunchPhotoPicker = {
+                KinetiqAdManager.suppressNextAppOpen()
+                runCatching {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }.onFailure {
+                    onShowMessage("No photo picker available on this device")
+                }
+            },
             onSave = { entity, uri ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onAddBodyProgress(entity, uri)
+                resetCheckInForm()
                 showLogEntryDialog = false
             },
-            onPhotoPickerUnavailable = {
-                onShowMessage("No photo picker available on this device")
-            },
-            onDismiss = { showLogEntryDialog = false }
+            onDismiss = {
+                resetCheckInForm()
+                showLogEntryDialog = false
+            }
         )
     }
 
@@ -764,19 +875,25 @@ private fun WeeklyMuscleBalanceCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "WEEKLY MUSCLE BALANCE",
                     style = MaterialTheme.typography.labelMedium,
-                    color = extras.accent
+                    letterSpacing = 1.0.sp,
+                    color = extras.accent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Working sets completed (last 7 days)",
                     style = MaterialTheme.typography.bodySmall,
-                    color = extras.textMuted
+                    color = extras.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 shape = KinetiqSquircleSmall,
                 color = extras.cardSurfaceElevated,
@@ -818,12 +935,17 @@ private fun WeeklyMuscleBalanceCard(
                         Text(
                             text = groupName,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (sets > 0) MaterialTheme.colorScheme.onSurface else extras.textMuted
+                            color = if (sets > 0) MaterialTheme.colorScheme.onSurface else extras.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (sets == 0) "0 sets • Needs focus" else "$sets sets",
                             style = NumericSmallStyle,
-                            color = if (sets == 0) extras.textMuted else barColor
+                            color = if (sets == 0) extras.textMuted else barColor,
+                            maxLines = 1
                         )
                     }
                     Box(
@@ -839,7 +961,11 @@ private fun WeeklyMuscleBalanceCard(
                                     .fillMaxWidth(animatedRatio)
                                     .height(6.dp)
                                     .clip(CircleShape)
-                                    .background(barColor)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(barColor.copy(alpha = 0.72f), barColor)
+                                        )
+                                    )
                             )
                         }
                     }
@@ -872,10 +998,50 @@ private fun WeeklyMuscleBalanceCard(
 @Composable
 private fun StatMiniCard(label: String, value: String, accentColor: Color, modifier: Modifier = Modifier) {
     val extras = KinetiqThemeExtras.colors
-    KinetiqCard(modifier = modifier) {
-        Text(value, style = NumericLargeStyle, color = accentColor)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = extras.textMuted)
+    val borderBrush = Brush.verticalGradient(listOf(extras.cardRimTop, extras.cardRimBottom))
+    Surface(
+        modifier = modifier,
+        shape = KinetiqSquircleMedium,
+        color = extras.cardSurface,
+        border = BorderStroke(0.75.dp, borderBrush)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (extras.isDark) 0.08f else 0.06f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = value,
+                style = NumericLargeStyle,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = extras.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -899,24 +1065,32 @@ private fun MeasurementTile(label: String, value: String, modifier: Modifier = M
 @Composable
 private fun LogBodyCheckInDialog(
     unitSystem: UnitSystem,
+    todayIso: String,
+    weight: String,
+    onWeightChange: (String) -> Unit,
+    chest: String,
+    onChestChange: (String) -> Unit,
+    waist: String,
+    onWaistChange: (String) -> Unit,
+    arm: String,
+    onArmChange: (String) -> Unit,
+    leg: String,
+    onLegChange: (String) -> Unit,
+    notes: String,
+    onNotesChange: (String) -> Unit,
+    pickedPhotoUri: Uri?,
+    onLaunchPhotoPicker: () -> Unit,
     onSave: (BodyProgressEntity, Uri?) -> Unit,
-    onPhotoPickerUnavailable: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
-    var weight by remember { mutableStateOf("") }
-    var chest by remember { mutableStateOf("") }
-    var waist by remember { mutableStateOf("") }
-    var arm by remember { mutableStateOf("") }
-    var leg by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var pickedPhotoUri by remember { mutableStateOf<Uri?>(null) }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) pickedPhotoUri = uri
-    }
+    val parsedWeightKg = weight.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toKg(it, unitSystem) }
+    val parsedChestCm = chest.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+    val parsedWaistCm = waist.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+    val parsedArmCm = arm.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+    val parsedLegCm = leg.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
+    val canSave = parsedWeightKg != null || parsedChestCm != null || parsedWaistCm != null ||
+        parsedArmCm != null || parsedLegCm != null || pickedPhotoUri != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -930,7 +1104,7 @@ private fun LogBodyCheckInDialog(
             ) {
                 OutlinedTextField(
                     value = weight,
-                    onValueChange = { weight = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                    onValueChange = { onWeightChange(UnitConverter.sanitizeDecimalInput(it, maxLength = 6)) },
                     label = { Text("Weight (${unitSystem.weightUnit})") },
                     textStyle = NumericSmallStyle,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -941,7 +1115,7 @@ private fun LogBodyCheckInDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = chest,
-                        onValueChange = { chest = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                        onValueChange = { onChestChange(UnitConverter.sanitizeDecimalInput(it, maxLength = 6)) },
                         label = { Text("Chest (${unitSystem.lengthUnit})") },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -951,7 +1125,7 @@ private fun LogBodyCheckInDialog(
                     )
                     OutlinedTextField(
                         value = waist,
-                        onValueChange = { waist = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                        onValueChange = { onWaistChange(UnitConverter.sanitizeDecimalInput(it, maxLength = 6)) },
                         label = { Text("Waist (${unitSystem.lengthUnit})") },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -963,7 +1137,7 @@ private fun LogBodyCheckInDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = arm,
-                        onValueChange = { arm = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                        onValueChange = { onArmChange(UnitConverter.sanitizeDecimalInput(it, maxLength = 6)) },
                         label = { Text("Arm (${unitSystem.lengthUnit})") },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -973,7 +1147,7 @@ private fun LogBodyCheckInDialog(
                     )
                     OutlinedTextField(
                         value = leg,
-                        onValueChange = { leg = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                        onValueChange = { onLegChange(UnitConverter.sanitizeDecimalInput(it, maxLength = 6)) },
                         label = { Text("Leg (${unitSystem.lengthUnit})") },
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -984,20 +1158,14 @@ private fun LogBodyCheckInDialog(
                 }
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = onNotesChange,
                     label = { Text("Notes (optional)") },
                     singleLine = true,
                     shape = KinetiqSquircleSmall,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }.onFailure {
-                            onPhotoPickerUnavailable()
-                        }
-                    },
+                    onClick = onLaunchPhotoPicker,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
@@ -1017,21 +1185,17 @@ private fun LogBodyCheckInDialog(
         },
         confirmButton = {
             Button(
+                enabled = canSave,
                 onClick = {
-                    val wKg = weight.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toKg(it, unitSystem) }
-                    val cCm = chest.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
-                    val wstCm = waist.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
-                    val aCm = arm.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
-                    val lCm = leg.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { UnitConverter.toCm(it, unitSystem) }
-                    if (wKg != null || cCm != null || wstCm != null || aCm != null || lCm != null || pickedPhotoUri != null) {
+                    if (canSave) {
                         onSave(
                             BodyProgressEntity(
-                                dateIso = FitnessRepository.todayIso(),
-                                weightKg = wKg,
-                                chestCm = cCm,
-                                waistCm = wstCm,
-                                armCm = aCm,
-                                legCm = lCm,
+                                dateIso = todayIso,
+                                weightKg = parsedWeightKg,
+                                chestCm = parsedChestCm,
+                                waistCm = parsedWaistCm,
+                                armCm = parsedArmCm,
+                                legCm = parsedLegCm,
                                 notes = notes.trim()
                             ),
                             pickedPhotoUri

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -47,8 +48,11 @@ fun SmoothLineChart(
 ) {
     if (points.isEmpty()) return
 
+    val finitePoints = remember(points) { points.filter { it.value.isFinite() } }
+    if (finitePoints.isEmpty()) return
+
     var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(points) { appeared = true }
+    LaunchedEffect(finitePoints) { appeared = true }
     val animProgress by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
         animationSpec = spring(
@@ -58,8 +62,8 @@ fun SmoothLineChart(
         label = "line_chart_anim"
     )
 
-    val minVal = points.minOf { it.value }
-    val maxVal = points.maxOf { it.value }
+    val minVal = finitePoints.minOf { it.value }
+    val maxVal = finitePoints.maxOf { it.value }
     val range = (maxVal - minVal).takeIf { it > 0.01f } ?: 1f
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val bgColor = MaterialTheme.colorScheme.surface
@@ -90,6 +94,7 @@ fun SmoothLineChart(
             val padV = 12.dp.toPx()
             val usableW = size.width - padH * 2
             val usableH = size.height - padV * 2
+            if (usableW <= 0f || usableH <= 0f) return@Canvas
 
             // Subtle horizontal grid lines
             for (i in 0..2) {
@@ -102,11 +107,11 @@ fun SmoothLineChart(
                 )
             }
 
-            val coords = points.mapIndexed { idx, p ->
-                val x = if (points.size == 1) {
+            val coords = finitePoints.mapIndexed { idx, p ->
+                val x = if (finitePoints.size == 1) {
                     size.width / 2f
                 } else {
-                    padH + (idx.toFloat() / (points.size - 1)) * usableW
+                    padH + (idx.toFloat() / (finitePoints.size - 1)) * usableW
                 }
                 val norm = ((p.value - minVal) / range).coerceIn(0f, 1f)
                 val targetY = padV + usableH * (1f - norm)
@@ -132,7 +137,19 @@ fun SmoothLineChart(
                 }
                 drawPath(
                     path = fillPath,
-                    color = lineColor.copy(alpha = 0.08f)
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            lineColor.copy(alpha = 0.22f),
+                            lineColor.copy(alpha = 0.0f)
+                        ),
+                        startY = padV,
+                        endY = size.height - padV
+                    )
+                )
+                drawPath(
+                    path = strokePath,
+                    color = lineColor.copy(alpha = 0.22f),
+                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(
                     path = strokePath,
@@ -151,9 +168,9 @@ fun SmoothLineChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val firstLabel = points.first().label
-            val midLabel = if (points.size >= 3) points[points.size / 2].label else ""
-            val lastLabel = if (points.size > 1) points.last().label else ""
+            val firstLabel = finitePoints.first().label
+            val midLabel = if (finitePoints.size >= 3) finitePoints[finitePoints.size / 2].label else ""
+            val lastLabel = if (finitePoints.size > 1) finitePoints.last().label else ""
             Text(firstLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (midLabel.isNotEmpty()) {
                 Text(midLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -173,10 +190,13 @@ fun RoundedBarChart(
     height: Dp = 136.dp,
     modifier: Modifier = Modifier
 ) {
-    if (bars.isEmpty()) return
+    val safeBars = remember(bars) {
+        bars.map { b -> if (b.value.isFinite()) b else b.copy(value = 0f) }
+    }
+    if (safeBars.isEmpty()) return
 
     var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(bars) { appeared = true }
+    LaunchedEffect(safeBars) { appeared = true }
     val animProgress by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
         animationSpec = spring(
@@ -186,12 +206,15 @@ fun RoundedBarChart(
         label = "bar_chart_anim"
     )
 
+    val safeTarget = targetValue?.takeIf { it.isFinite() && it > 0f }
     val maxVal = maxOf(
-        bars.maxOf { it.value },
-        targetValue ?: 0f,
+        safeBars.maxOf { it.value.coerceAtLeast(0f) },
+        safeTarget ?: 0f,
         1f
     )
-    val trackColor = barColor.copy(alpha = 0.12f)
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
+    val zeroCapColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
     val targetLineColor = MaterialTheme.colorScheme.outline
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -200,21 +223,34 @@ fun RoundedBarChart(
                 .fillMaxWidth()
                 .height(height)
         ) {
-            val slotW = size.width / bars.size
-            val barW = (slotW * 0.46f).coerceIn(8.dp.toPx(), 24.dp.toPx())
+            if (size.width <= 1f || size.height <= 1f) return@Canvas
+            val slotW = size.width / safeBars.size
+            val barW = (slotW * 0.44f).coerceIn(8.dp.toPx(), 24.dp.toPx())
             val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            val minZeroH = 4.dp.toPx()
 
-            targetValue?.let { target ->
-                val y = size.height * (1f - (target / maxVal).coerceIn(0f, 1f))
+            // Subtle mid & bottom architectural hairlines
+            for (ratio in listOf(0.5f, 1.0f)) {
+                val y = size.height * ratio
                 drawLine(
-                    color = targetLineColor,
+                    color = gridColor,
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx()
                 )
             }
 
-            bars.forEachIndexed { idx, item ->
+            safeTarget?.let { target ->
+                val y = size.height * (1f - (target / maxVal).coerceIn(0f, 1f))
+                drawLine(
+                    color = targetLineColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 0.75.dp.toPx()
+                )
+            }
+
+            safeBars.forEachIndexed { idx, item ->
                 val left = idx * slotW + (slotW - barW) / 2f
                 drawRoundRect(
                     color = trackColor,
@@ -224,11 +260,31 @@ fun RoundedBarChart(
                 )
                 val barH = ((item.value / maxVal).coerceIn(0f, 1f)) * size.height * animProgress
                 if (barH > 1f) {
+                    val barTop = size.height - barH
+                    // Soft ambient lift behind active bars
                     drawRoundRect(
-                        color = barColor,
-                        topLeft = Offset(left, size.height - barH),
+                        color = barColor.copy(alpha = 0.16f),
+                        topLeft = Offset(left - 2.dp.toPx(), (barTop - 2.dp.toPx()).coerceAtLeast(0f)),
+                        size = Size(barW + 4.dp.toPx(), (barH + 2.dp.toPx()).coerceAtMost(size.height)),
+                        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(barColor, barColor.copy(alpha = 0.74f)),
+                            startY = barTop,
+                            endY = size.height
+                        ),
+                        topLeft = Offset(left, barTop),
                         size = Size(barW, barH),
                         cornerRadius = radius
+                    )
+                } else {
+                    // Subtle resting baseline cap so 0-volume days read unambiguously as empty
+                    drawRoundRect(
+                        color = zeroCapColor,
+                        topLeft = Offset(left, size.height - minZeroH),
+                        size = Size(barW, minZeroH),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                     )
                 }
             }
@@ -242,7 +298,7 @@ fun RoundedBarChart(
                 Text(
                     text = item.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (item.value > 0f) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

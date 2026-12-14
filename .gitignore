@@ -16,3 +16,7 @@
 local.properties
 .env
 debug.keystore
+/clip_studio/
+/licenses/
+/.idea/appInsightsSettings.xml
+/.idea/inspectionProfiles/

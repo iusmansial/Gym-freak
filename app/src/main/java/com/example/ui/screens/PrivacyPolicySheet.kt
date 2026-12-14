@@ -64,18 +64,19 @@ import com.example.ui.components.KinetiqSquircleSmall
 import com.example.ui.theme.KinetiqThemeExtras
 import kotlinx.coroutines.delay
 
-private const val KINETIQ_POLICY_COPY_TEXT = """KINETIQ PRIVACY POLICY (100% OFFLINE)
+private const val KINETIQ_POLICY_COPY_TEXT = """KINETIQ PRIVACY POLICY
 Effective Date: November 27, 2026
 
-1. DATA OWNERSHIP & ZERO CLOUD TRANSMISSION
-Kinetiq operates 100% offline on your Android device. There are no user accounts, no cloud servers, no ads, no analytics trackers, and no INTERNET permission requested.
+1. DATA OWNERSHIP & ON-DEVICE STORAGE
+Your workouts, meals, measurements, and photos are stored locally on your Android device. There are no user accounts and no personal fitness cloud servers.
 
 2. WHAT IS STORED LOCALLY
 - Structured data (profile, workouts, routines, exercises, meal logs, water intake, body measurements) is stored privately inside Room SQLite (kinetiq_fitness.db).
 - Optional progress photos are copied into app-private storage (filesDir/progress_photos) and never uploaded or exposed to public galleries.
 
-3. ANDROID PERMISSIONS USED
+3. ANDROID PERMISSIONS & ADVERTISING
 - VIBRATE: Optional tactile cues when a rest timer finishes.
+- INTERNET, ACCESS_NETWORK_STATE, & AD_ID: Used strictly by Google AdMob to load and display optional/non-intrusive ads that keep Kinetiq free. Personal fitness logs and photos are never sent to Kinetiq servers.
 - Android Photo Picker: Grants access only to the photo you select, with zero broad storage permissions.
 - Storage Access Framework: Used only when you choose Export JSON or Import JSON.
 
@@ -151,7 +152,7 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "100% On-Device • Zero Cloud",
+                                    text = "Local-First Vault • Ad-Supported",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = extras.success,
                                     fontWeight = FontWeight.SemiBold
@@ -209,8 +210,8 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
                         subtitle = "Effective Date: Nov 27, 2026 • Zero Accounts",
                         bullets = listOf(
                             "Your workouts, meals, measurements, and photos belong strictly to you.",
-                            "Kinetiq runs 100% offline with zero cloud servers, zero analytics, and zero advertising trackers.",
-                            "The app does not request Android INTERNET permission — no personal health data is ever transmitted."
+                            "All training logs, nutrition records, and body measurements stay locally on your device with zero user accounts or cloud servers.",
+                            "Personal workout data and progress photos are never uploaded off your device."
                         )
                     )
                 }
@@ -240,9 +241,10 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
                         subtitle = "Strict Data Minimization",
                         bullets = listOf(
                             "VIBRATE: Used solely for optional haptic vibration cues when the rest timer ends.",
+                            "INTERNET, ACCESS_NETWORK_STATE & AD_ID: Used strictly by Google AdMob to load/serve ads that keep Kinetiq free; your personal fitness logs and photos stay strictly on-device.",
                             "Android Photo Picker: Grants one-time read access only to the photo you choose, with zero broad media/storage permissions.",
                             "Storage Access Framework (SAF): Triggered only when you tap Export JSON or Import JSON to save or restore a backup file.",
-                            "Zero Camera, Location, Contacts, Microphone, or Internet permissions requested."
+                            "Zero Camera, Location, Contacts, or Microphone permissions requested."
                         )
                     )
                 }
@@ -298,7 +300,7 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Copy the plain-text summary of Kinetiq's offline privacy commitments to your clipboard.",
+                            text = "Copy the plain-text summary of Kinetiq's privacy commitments to your clipboard.",
                             style = MaterialTheme.typography.bodySmall,
                             color = extras.textMuted
                         )

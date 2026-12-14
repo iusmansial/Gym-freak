@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,14 +66,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
+import com.example.ads.KinetiqAdManager
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.ActivityLevel
 import com.example.data.model.EquipmentAccess
@@ -107,6 +111,7 @@ import com.example.ui.theme.ObsidianVoltGreen
 import com.example.ui.theme.ObsidianVoltSurface
 import com.example.ui.theme.PrimaryInkDark
 import com.example.ui.theme.PrimaryInkLight
+import com.example.ui.theme.findActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -225,32 +230,6 @@ fun ProfileScreen(
                         color = extras.textMuted
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = extras.successContainer,
-                    border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.4f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = null,
-                            tint = extras.success,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "Offline",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = extras.success,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
             }
         }
 
@@ -290,10 +269,10 @@ fun ProfileScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${profile.goalEnum().label} • $totalWorkouts sessions",
+                                text = "${profile.goalEnum().label} • $totalWorkouts workouts",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extras.textMuted,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -810,7 +789,7 @@ fun ProfileScreen(
                     iconTint = extras.accent,
                     iconBg = extras.accentContainer,
                     title = "Rest Timer Vibration",
-                    subtitle = "Haptic pulse when rest countdown ends",
+                    subtitle = "Haptic pulse when timer ends",
                     checked = profile.restTimerVibrate,
                     onCheckedChange = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -835,9 +814,23 @@ fun ProfileScreen(
 
         // Data, Privacy & Setup (Grouped Action Rows)
         item(key = "profile_backup", contentType = "profile_backup") {
+            val context = LocalContext.current
+            val activity = remember(context) { context.findActivity() }
+            var showExportAdPrompt by remember { mutableStateOf(false) }
+
+            fun launchBackupExport() {
+                val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                KinetiqAdManager.suppressNextAppOpen()
+                runCatching {
+                    exportLauncher.launch("kinetiq_backup_$stamp.json")
+                }.onFailure {
+                    onShowMessage("No file manager available to save backup")
+                }
+            }
+
             SectionHeader(
                 title = "Data, Privacy & Setup",
-                subtitle = "100% local ownership • Zero cloud trackers"
+                subtitle = "Local-first device storage • Ad-supported"
             )
             Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
@@ -846,14 +839,14 @@ fun ProfileScreen(
                     iconTint = extras.accent,
                     iconBg = extras.accentContainer,
                     title = "Export Backup (JSON)",
-                    subtitle = "Save workouts, meals & measurements locally",
+                    subtitle = "Save logs & meals locally",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                        runCatching {
-                            exportLauncher.launch("kinetiq_backup_$stamp.json")
-                        }.onFailure {
-                            onShowMessage("No file manager available to save backup")
+                        if (KinetiqAdManager.isRewardedAdReady() && activity != null) {
+                            showExportAdPrompt = true
+                        } else {
+                            KinetiqAdManager.preloadRewardedAd(context)
+                            launchBackupExport()
                         }
                     },
                     modifier = Modifier.testTag("profile_export_json_btn")
@@ -864,9 +857,10 @@ fun ProfileScreen(
                     iconTint = MaterialTheme.colorScheme.onSurface,
                     iconBg = extras.cardSurfaceElevated,
                     title = "Import Backup (JSON)",
-                    subtitle = "Restore data from a saved Kinetiq snapshot",
+                    subtitle = "Restore from a JSON snapshot",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        KinetiqAdManager.suppressNextAppOpen()
                         runCatching {
                             importLauncher.launch(arrayOf("application/json", "*/*"))
                         }.onFailure {
@@ -877,11 +871,35 @@ fun ProfileScreen(
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
                 SettingsActionRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = extras.accent,
+                    iconBg = extras.accentContainer,
+                    title = "Support Kinetiq • Watch Short Ad",
+                    subtitle = "Optional video ad to keep Kinetiq 100% free",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val act = activity
+                        if (act != null && KinetiqAdManager.isRewardedAdReady()) {
+                            KinetiqAdManager.showRewardedAd(act) { earned ->
+                                if (earned) onShowMessage("Thank you for supporting Kinetiq!")
+                            }
+                        } else {
+                            KinetiqAdManager.preloadRewardedAd(context)
+                            onShowMessage(
+                                if (KinetiqAdManager.isOnline(context)) "Loading short ad — please try again in a moment"
+                                else "Connect to the internet to watch a support ad"
+                            )
+                        }
+                    },
+                    modifier = Modifier.testTag("profile_support_ad_btn")
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                SettingsActionRow(
                     icon = Icons.Rounded.Tune,
                     iconTint = extras.accent,
                     iconBg = extras.accentContainer,
                     title = "Setup Wizard",
-                    subtitle = "Reconfigure fitness goal, split & starting plan",
+                    subtitle = "Update goal, split & starter plan",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onReopenOnboarding()
@@ -894,12 +912,53 @@ fun ProfileScreen(
                     iconTint = extras.success,
                     iconBg = extras.successContainer,
                     title = "Privacy Policy & Local Vault",
-                    subtitle = "Zero INTERNET permission • Device-only storage",
+                    subtitle = "Local-first data • Ad-supported",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         showPrivacyPolicy = true
                     },
                     modifier = Modifier.testTag("profile_privacy_policy_btn")
+                )
+            }
+
+            if (showExportAdPrompt) {
+                AlertDialog(
+                    onDismissRequest = { showExportAdPrompt = false },
+                    containerColor = extras.cardSurfaceElevated,
+                    shape = KinetiqSquircleLarge,
+                    title = { Text("Export JSON Backup", style = MaterialTheme.typography.titleLarge) },
+                    text = {
+                        Text(
+                            text = "Watch a short video ad to support Kinetiq before exporting your backup, or continue directly anytime.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extras.textMuted
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showExportAdPrompt = false
+                                val act = activity
+                                if (act != null && KinetiqAdManager.isRewardedAdReady()) {
+                                    KinetiqAdManager.showRewardedAd(act) {
+                                        launchBackupExport()
+                                    }
+                                } else {
+                                    launchBackupExport()
+                                }
+                            },
+                            shape = KinetiqSquircleSmall,
+                            colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
+                        ) { Text("Watch Short Ad & Export", fontWeight = FontWeight.Bold) }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showExportAdPrompt = false
+                                launchBackupExport()
+                            }
+                        ) { Text("Continue Without Ad") }
+                    }
                 )
             }
         }
@@ -913,7 +972,7 @@ fun ProfileScreen(
                     iconBg = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                     title = "Reset Application Data",
                     titleColor = MaterialTheme.colorScheme.error,
-                    subtitle = "Clear logs & photos and restore starter templates",
+                    subtitle = "Clear logs & restore defaults",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         showResetConfirm = true
@@ -927,9 +986,11 @@ fun ProfileScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "KINETIQ STUDIO  •  v${BuildConfig.VERSION_NAME}  •  OFFLINE-FIRST",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                    color = extras.textTertiary
+                    text = "KINETIQ STUDIO  •  v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                    color = extras.textTertiary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -1219,14 +1280,14 @@ private fun SettingsActionRow(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = titleColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = extras.textMuted,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1273,12 +1334,17 @@ private fun PreferenceToggleRow(
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = extras.textMuted,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1321,6 +1387,14 @@ private fun EditProfileDialog(
     var activity by remember { mutableStateOf(profile.activityEnum()) }
     var experience by remember { mutableStateOf(profile.experienceEnum()) }
     var equipmentAccess by remember { mutableStateOf(profile.equipmentAccessEnum()) }
+
+    val parsedAge = age.toIntOrNull()
+    val parsedHeightCm = height.toDoubleOrNull()?.let { UnitConverter.toCm(it, unitSystem) }
+    val parsedWeightKg = weight.toDoubleOrNull()?.let { UnitConverter.toKg(it, unitSystem) }
+    val ageValid = parsedAge != null && parsedAge in 13..100
+    val heightValid = parsedHeightCm != null && parsedHeightCm in 100.0..250.0
+    val weightValid = parsedWeightKg != null && parsedWeightKg in 30.0..300.0
+    val isFormValid = ageValid && heightValid && weightValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1365,6 +1439,7 @@ private fun EditProfileDialog(
                         value = age,
                         onValueChange = { age = it.filter { c -> c.isDigit() }.take(3) },
                         label = { Text("Age") },
+                        isError = !ageValid,
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -1373,8 +1448,9 @@ private fun EditProfileDialog(
                     )
                     OutlinedTextField(
                         value = height,
-                        onValueChange = { height = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                        onValueChange = { height = UnitConverter.sanitizeDecimalInput(it, maxLength = 6) },
                         label = { Text("Height (${unitSystem.lengthUnit})") },
+                        isError = !heightValid,
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -1383,13 +1459,21 @@ private fun EditProfileDialog(
                     )
                     OutlinedTextField(
                         value = weight,
-                        onValueChange = { weight = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
+                        onValueChange = { weight = UnitConverter.sanitizeDecimalInput(it, maxLength = 6) },
                         label = { Text("Weight (${unitSystem.weightUnit})") },
+                        isError = !weightValid,
                         textStyle = NumericSmallStyle,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         shape = KinetiqSquircleSmall,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                if (!isFormValid) {
+                    Text(
+                        text = "Enter valid age (13–100), height, and weight to save.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
                 Text("Fitness Goal", style = MaterialTheme.typography.labelMedium)
@@ -1464,13 +1548,15 @@ private fun EditProfileDialog(
         },
         confirmButton = {
             Button(
+                enabled = isFormValid,
                 onClick = {
-                    val hCm = height.toDoubleOrNull()?.let { UnitConverter.toCm(it, unitSystem) } ?: profile.heightCm
-                    val wKg = weight.toDoubleOrNull()?.let { UnitConverter.toKg(it, unitSystem) } ?: profile.currentWeightKg
+                    if (!isFormValid) return@Button
+                    val hCm = parsedHeightCm ?: profile.heightCm
+                    val wKg = parsedWeightKg ?: profile.currentWeightKg
                     onSave(
                         profile.copy(
                             name = name.trim().ifBlank { "Athlete" },
-                            age = age.toIntOrNull()?.coerceIn(13, 100) ?: profile.age,
+                            age = parsedAge ?: profile.age,
                             isMale = isMale,
                             heightCm = hCm.coerceIn(100.0, 250.0),
                             currentWeightKg = wKg.coerceIn(30.0, 300.0),

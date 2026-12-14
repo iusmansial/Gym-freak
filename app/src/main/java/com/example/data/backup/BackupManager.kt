@@ -1,6 +1,8 @@
 package com.example.data.backup
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.local.BodyProgressEntity
@@ -37,9 +39,10 @@ class BackupManager(
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
         root.put("app", "Kinetiq")
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("exportedAtMillis", System.currentTimeMillis())
 
+        db.withTransaction {
         db.userProfileDao().getProfileOnce()?.let { p ->
             root.put("profile", JSONObject().apply {
                 put("name", p.name)
@@ -293,6 +296,7 @@ class BackupManager(
                 })
             }
         })
+        }
 
         root.toString(2)
     }
@@ -300,34 +304,54 @@ class BackupManager(
     suspend fun writeBackupToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val json = exportToJson()
-            context.contentResolver.openOutputStream(uri)?.use { stream ->
-                stream.write(json.toByteArray(Charsets.UTF_8))
-                stream.flush()
-            } ?: error("Unable to open output stream for backup file")
+            val stream = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                ?: context.contentResolver.openOutputStream(uri)
+                ?: error("Unable to open output stream for backup file")
+            stream.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
         }
     }
 
     suspend fun importFromUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val maxBytes = 10 * 1024 * 1024
             val json = context.contentResolver.openInputStream(uri)?.use { stream ->
-                stream.bufferedReader(Charsets.UTF_8).readText()
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read == -1) break
+                    total += read
+                    require(total <= maxBytes) { "Backup file exceeds maximum supported size (10 MB)." }
+                    out.write(buf, 0, read)
+                }
+                out.toString(Charsets.UTF_8.name())
             } ?: error("Unable to read selected backup file")
             importFromJson(json)
         }
     }
 
-    suspend fun importFromJson(jsonString: String) = withContext(Dispatchers.IO) {
+    suspend fun importFromJson(jsonString: String): Unit = withContext(Dispatchers.IO) {
         val root = JSONObject(jsonString)
         require(root.optString("app") == "Kinetiq") { "Invalid backup file format." }
+        val expectedKeys = listOf(
+            "profile", "exercises", "trainingPlans", "workoutSessions", "mealLogs", "bodyProgress"
+        )
+        require(expectedKeys.any { root.has(it) && !root.isNull(it) }) {
+            "Backup file is incomplete and contains no restorable data."
+        }
 
         val parsedProfile = root.optJSONObject("profile")?.let { p ->
             UserProfileEntity(
                 id = 1,
-                name = p.optString("name", "Athlete"),
-                age = p.optInt("age", 28),
+                name = p.optString("name", "Athlete").ifBlank { "Athlete" },
+                age = p.optInt("age", 28).coerceIn(12, 100),
                 isMale = p.optBoolean("isMale", true),
-                heightCm = p.optDouble("heightCm", 178.0),
-                currentWeightKg = p.optDouble("currentWeightKg", 76.0),
+                heightCm = p.optFiniteDouble("heightCm", 178.0, 100.0, 250.0),
+                currentWeightKg = p.optFiniteDouble("currentWeightKg", 76.0, 30.0, 300.0),
                 goal = p.optString("goal", "BUILD_MUSCLE"),
                 activityLevel = p.optString("activityLevel", "MODERATE"),
                 unitSystem = p.optString("unitSystem", "METRIC"),
@@ -335,12 +359,12 @@ class BackupManager(
                 restTimerVibrate = p.optBoolean("restTimerVibrate", true),
                 restTimerSound = p.optBoolean("restTimerSound", true),
                 workoutRemindersEnabled = p.optBoolean("workoutRemindersEnabled", false),
-                defaultRestSeconds = p.optInt("defaultRestSeconds", 90),
-                dailyCalorieTarget = p.optInt("dailyCalorieTarget", 2400),
-                proteinTargetG = p.optInt("proteinTargetG", 160),
-                carbsTargetG = p.optInt("carbsTargetG", 260),
-                fatTargetG = p.optInt("fatTargetG", 75),
-                waterTargetMl = p.optInt("waterTargetMl", 2800),
+                defaultRestSeconds = p.optInt("defaultRestSeconds", 90).coerceIn(15, 600),
+                dailyCalorieTarget = p.optInt("dailyCalorieTarget", 2400).coerceIn(1000, 8000),
+                proteinTargetG = p.optInt("proteinTargetG", 160).coerceIn(30, 500),
+                carbsTargetG = p.optInt("carbsTargetG", 260).coerceIn(20, 1000),
+                fatTargetG = p.optInt("fatTargetG", 75).coerceIn(20, 300),
+                waterTargetMl = p.optInt("waterTargetMl", 2800).coerceIn(500, 10000),
                 hasCompletedOnboarding = p.optBoolean("hasCompletedOnboarding", true),
                 experienceLevel = p.optString("experienceLevel", ExperienceLevel.INTERMEDIATE.name),
                 equipmentAccess = p.optString("equipmentAccess", EquipmentAccess.FULL_GYM.name)
@@ -443,8 +467,8 @@ class BackupManager(
                     endTimeMillis = o.optNullableLong("endTimeMillis"),
                     durationSeconds = o.optLong("durationSeconds", 0),
                     status = o.optString("status", "COMPLETED"),
-                    totalSetsCompleted = o.optInt("totalSetsCompleted", 0),
-                    totalVolumeKg = o.optDouble("totalVolumeKg", 0.0),
+                    totalSetsCompleted = o.optInt("totalSetsCompleted", 0).coerceAtLeast(0),
+                    totalVolumeKg = o.optFiniteDouble("totalVolumeKg", 0.0, 0.0, 10_000_000.0),
                     notes = o.optString("notes", "")
                 )
             }
@@ -477,14 +501,14 @@ class BackupManager(
                 sets += WorkoutSetEntity(
                     id = o.optLong("id", 0),
                     sessionExerciseId = o.getLong("sessionExerciseId"),
-                    setNumber = o.optInt("setNumber", 1),
-                    targetReps = o.optInt("targetReps", 10),
-                    actualReps = o.optInt("actualReps", 10),
-                    weightKg = o.optNullableDouble("weightKg"),
+                    setNumber = o.optInt("setNumber", 1).coerceAtLeast(1),
+                    targetReps = o.optInt("targetReps", 10).coerceIn(0, 999),
+                    actualReps = o.optInt("actualReps", 10).coerceIn(0, 999),
+                    weightKg = o.optNullableDouble("weightKg")?.takeIf { it >= 0.0 }?.coerceAtMost(2000.0),
                     isCompleted = o.optBoolean("isCompleted", false),
                     completedAtMillis = o.optNullableLong("completedAtMillis"),
                     setType = o.optString("setType", SetType.WORKING.name),
-                    rpe = o.optNullableDouble("rpe")
+                    rpe = o.optNullableDouble("rpe")?.coerceIn(6.0, 10.0)
                 )
             }
         }
@@ -499,10 +523,10 @@ class BackupManager(
                     name = o.getString("name"),
                     category = o.optString("category", "MEAL"),
                     servingLabel = o.optString("servingLabel", "100 g"),
-                    calories = o.optInt("calories", 0),
-                    proteinG = o.optDouble("proteinG", 0.0),
-                    carbsG = o.optDouble("carbsG", 0.0),
-                    fatG = o.optDouble("fatG", 0.0),
+                    calories = o.optInt("calories", 0).coerceAtLeast(0),
+                    proteinG = o.optFiniteDouble("proteinG", 0.0, 0.0, 1000.0),
+                    carbsG = o.optFiniteDouble("carbsG", 0.0, 0.0, 2000.0),
+                    fatG = o.optFiniteDouble("fatG", 0.0, 0.0, 1000.0),
                     isCustom = o.optBoolean("isCustom", false),
                     isFavorite = o.optBoolean("isFavorite", false),
                     lastUsedAtMillis = o.optLong("lastUsedAtMillis", 0L),
@@ -520,11 +544,11 @@ class BackupManager(
                     mealType = o.getString("mealType"),
                     foodName = o.getString("foodName"),
                     servingLabel = o.optString("servingLabel", "1 serving"),
-                    quantity = o.optDouble("quantity", 1.0),
-                    calories = o.optInt("calories", 0),
-                    proteinG = o.optDouble("proteinG", 0.0),
-                    carbsG = o.optDouble("carbsG", 0.0),
-                    fatG = o.optDouble("fatG", 0.0),
+                    quantity = o.optFiniteDouble("quantity", 1.0, 0.01, 100.0),
+                    calories = o.optInt("calories", 0).coerceAtLeast(0),
+                    proteinG = o.optFiniteDouble("proteinG", 0.0, 0.0, 1000.0),
+                    carbsG = o.optFiniteDouble("carbsG", 0.0, 0.0, 2000.0),
+                    fatG = o.optFiniteDouble("fatG", 0.0, 0.0, 1000.0),
                     loggedAtMillis = o.optLong("loggedAtMillis", System.currentTimeMillis())
                 )
             }
@@ -538,10 +562,10 @@ class BackupManager(
                     name = o.getString("name"),
                     mealType = o.optString("mealType", "LUNCH"),
                     description = o.optString("description", ""),
-                    totalCalories = o.optInt("totalCalories", 0),
-                    totalProteinG = o.optDouble("totalProteinG", 0.0),
-                    totalCarbsG = o.optDouble("totalCarbsG", 0.0),
-                    totalFatG = o.optDouble("totalFatG", 0.0),
+                    totalCalories = o.optInt("totalCalories", 0).coerceAtLeast(0),
+                    totalProteinG = o.optFiniteDouble("totalProteinG", 0.0, 0.0, 2000.0),
+                    totalCarbsG = o.optFiniteDouble("totalCarbsG", 0.0, 0.0, 4000.0),
+                    totalFatG = o.optFiniteDouble("totalFatG", 0.0, 0.0, 2000.0),
                     ingredientsSummary = o.optString("ingredientsSummary", ""),
                     isFavorite = o.optBoolean("isFavorite", true),
                     lastUsedAtMillis = o.optLong("lastUsedAtMillis", 0L),
@@ -555,14 +579,14 @@ class BackupManager(
                 val o = arr.getJSONObject(i)
                 dietDays += DietPlanDayEntity(
                     id = o.getString("id"),
-                    dayOfWeek = o.getInt("dayOfWeek"),
+                    dayOfWeek = o.getInt("dayOfWeek").coerceIn(1, 7),
                     mealType = o.getString("mealType"),
                     mealTitle = o.getString("mealTitle"),
                     ingredientsSummary = o.optString("ingredientsSummary", ""),
-                    calories = o.optInt("calories", 0),
-                    proteinG = o.optDouble("proteinG", 0.0),
-                    carbsG = o.optDouble("carbsG", 0.0),
-                    fatG = o.optDouble("fatG", 0.0)
+                    calories = o.optInt("calories", 0).coerceAtLeast(0),
+                    proteinG = o.optDouble("proteinG", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+                    carbsG = o.optDouble("carbsG", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+                    fatG = o.optDouble("fatG", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                 )
             }
         }
@@ -573,7 +597,7 @@ class BackupManager(
                 waterLogs += WaterLogEntity(
                     id = o.optLong("id", 0),
                     dateIso = o.getString("dateIso"),
-                    amountMl = o.optInt("amountMl", 250),
+                    amountMl = o.optInt("amountMl", 250).coerceIn(1, 20000),
                     timestampMillis = o.optLong("timestampMillis", System.currentTimeMillis())
                 )
             }
@@ -633,8 +657,58 @@ class BackupManager(
         val photosDir = File(context.filesDir, "progress_photos").apply { mkdirs() }
         val dest = File(photosDir, "progress_${UUID.randomUUID()}.jpg")
         runCatching {
+            val maxDim = 1600
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            val srcW = bounds.outWidth
+            val srcH = bounds.outHeight
+            if (srcW > 0 && srcH > 0) {
+                var sampleSize = 1
+                while ((srcW / sampleSize) > maxDim * 2 || (srcH / sampleSize) > maxDim * 2) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, decodeOpts)
+                }
+                if (decoded != null) {
+                    val scale = minOf(1f, maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
+                    val finalBmp = if (scale < 0.99f) {
+                        val scaled = Bitmap.createScaledBitmap(
+                            decoded,
+                            (decoded.width * scale).toInt().coerceAtLeast(1),
+                            (decoded.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                        if (scaled !== decoded) decoded.recycle()
+                        scaled
+                    } else {
+                        decoded
+                    }
+                    try {
+                        dest.outputStream().use { out ->
+                            finalBmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        }
+                    } finally {
+                        finalBmp.recycle()
+                    }
+                    return@runCatching dest.absolutePath
+                }
+            }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(8192)
+                    var copied = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        copied += read
+                        require(copied <= 12L * 1024L * 1024L) { "Selected image exceeds 12 MB limit." }
+                        output.write(buffer, 0, read)
+                    }
+                }
             } ?: return@runCatching null
             dest.absolutePath
         }.onFailure {
@@ -644,31 +718,51 @@ class BackupManager(
 
     suspend fun deleteLocalPhotoIfUnused(photoPath: String?) = withContext(Dispatchers.IO) {
         if (photoPath.isNullOrBlank()) return@withContext
-        val photosDir = File(context.filesDir, "progress_photos").canonicalFile
-        val target = File(photoPath).canonicalFile
-        if (!target.path.startsWith(photosDir.path + File.separator)) return@withContext
-        val stillReferenced = db.bodyProgressDao().getAllOnce().any { it.photoPath == photoPath }
-        if (!stillReferenced && target.exists()) {
-            target.delete()
+        runCatching {
+            val photosDir = File(context.filesDir, "progress_photos").canonicalFile
+            val target = File(photoPath).canonicalFile
+            if (!target.path.startsWith(photosDir.path + File.separator)) return@withContext
+            val stillReferenced = db.bodyProgressDao().getAllOnce().any { it.photoPath == photoPath }
+            if (!stillReferenced && target.exists()) {
+                target.delete()
+            }
         }
     }
 
-    fun deleteAllLocalPhotos() {
-        val photosDir = File(context.filesDir, "progress_photos")
-        if (photosDir.exists()) {
-            photosDir.deleteRecursively()
+    suspend fun deleteAllLocalPhotos(): Unit = withContext(Dispatchers.IO) {
+        runCatching {
+            val photosDir = File(context.filesDir, "progress_photos")
+            if (photosDir.exists()) {
+                photosDir.deleteRecursively()
+            }
         }
+        Unit
+    }
+
+    private fun JSONObject.optFiniteDouble(
+        key: String,
+        default: Double,
+        min: Double = -1e9,
+        max: Double = 1e9
+    ): Double {
+        if (!has(key) || isNull(key)) return default
+        val v = optDouble(key, Double.NaN)
+        return if (!v.isFinite()) default else v.coerceIn(min, max)
     }
 
     private fun JSONObject.optNullableDouble(key: String): Double? {
         if (!has(key) || isNull(key)) return null
         val v = optDouble(key, Double.NaN)
-        return if (v.isNaN()) null else v
+        return if (!v.isFinite()) null else v
     }
 
     private fun JSONObject.optNullableLong(key: String): Long? {
         if (!has(key) || isNull(key)) return null
-        return optLong(key)
+        return when (val raw = opt(key)) {
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull()
+            else -> null
+        }
     }
 
     private fun JSONObject.optNullableString(key: String): String? {

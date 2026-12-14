@@ -38,12 +38,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -53,13 +51,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -89,13 +87,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -108,7 +110,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.local.ExerciseCoachingGuide
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.SessionExerciseEntity
 import com.example.data.local.WorkoutSessionEntity
@@ -122,6 +123,7 @@ import com.example.data.model.UnitSystem
 import com.example.ui.components.ActivityRing
 import com.example.ui.components.BarbellPlateCalculatorSheet
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ExerciseGuideSheet
 import com.example.ui.components.ExercisePickerSheet
 import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqSquircleLarge
@@ -188,10 +190,13 @@ fun LiveWorkoutScreen(
 
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     val isPaused = session.statusEnum() == SessionStatus.PAUSED
 
     val activeExercises = remember(sessionExercises) { sessionExercises.filter { !it.isSkipped } }
-    val setsBySe = remember(allSets) { allSets.groupBy { it.sessionExerciseId } }
+    val setsBySe = remember(allSets) {
+        allSets.groupBy { it.sessionExerciseId }.mapValues { (_, list) -> list.sortedBy { it.setNumber } }
+    }
     val totalSets = remember(activeExercises, setsBySe) {
         activeExercises.sumOf { setsBySe[it.id].orEmpty().size }
     }
@@ -365,9 +370,7 @@ fun LiveWorkoutScreen(
                     key = { _, it -> it.id },
                     contentType = { _, _ -> "live_exercise_card" }
                 ) { index, se ->
-                    val sets = remember(se.id, setsBySe) {
-                        setsBySe[se.id].orEmpty().sortedBy { it.setNumber }
-                    }
+                    val sets = setsBySe[se.id].orEmpty()
                     val prevText = remember(se.exerciseId, previousPerformanceMap) {
                         previousPerformanceMap[se.exerciseId] ?: previousPerformanceLookup(se.exerciseId)
                     }
@@ -446,11 +449,24 @@ fun LiveWorkoutScreen(
                             }
                         },
                         onOpenFormCoach = {
+                            val inferredEquipment = if (se.isBodyweight) {
+                                "BODYWEIGHT"
+                            } else {
+                                val n = se.exerciseName.lowercase(Locale.US)
+                                when {
+                                    n.contains("dumbbell") -> "DUMBBELL"
+                                    n.contains("kettlebell") -> "KETTLEBELL"
+                                    n.contains("cable") || n.contains("pulldown") || n.contains("pushdown") -> "CABLE"
+                                    n.contains("machine") || n.contains("leg press") || n.contains("pec deck") -> "MACHINE"
+                                    n.contains("band") -> "RESISTANCE_BAND"
+                                    else -> "BARBELL"
+                                }
+                            }
                             formCoachTarget = libraryExercise ?: ExerciseEntity(
                                 id = se.exerciseId,
                                 name = se.exerciseName,
                                 muscleGroup = se.muscleGroup,
-                                equipment = if (se.isBodyweight) "BODYWEIGHT" else "BARBELL",
+                                equipment = inferredEquipment,
                                 instructions = "",
                                 isBodyweight = se.isBodyweight
                             )
@@ -664,8 +680,11 @@ fun LiveWorkoutScreen(
     }
 
     formCoachTarget?.let { exercise ->
-        FormCoachModalSheet(
+        val pr = personalRecords.firstOrNull { it.exerciseId == exercise.id }
+        ExerciseGuideSheet(
             exercise = exercise,
+            unitSystem = unitSystem,
+            personalRecord = pr,
             onDismiss = { formCoachTarget = null }
         )
     }
@@ -741,152 +760,6 @@ private fun FinishWorkoutDialog(
             TextButton(onClick = onDismiss) { Text("Keep Going", maxLines = 1, softWrap = false) }
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FormCoachModalSheet(
-    exercise: ExerciseEntity,
-    onDismiss: () -> Unit
-) {
-    val extras = KinetiqThemeExtras.colors
-    val guide = remember(exercise.id, exercise.name) { ExerciseCoachingGuide.forExercise(exercise) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = extras.cardSurface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    MuscleCategoryThumbnail(
-                        muscleGroup = exercise.muscleEnum(),
-                        size = 48.dp,
-                        cornerRadius = 12.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = exercise.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${exercise.muscleEnum().label} • ${exercise.equipmentEnum().label}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close form guide")
-                }
-            }
-
-            Surface(
-                shape = KinetiqSquircleSmall,
-                color = extras.accentContainer,
-                border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.45f))
-            ) {
-                Text(
-                    text = "DIFFICULTY • ${guide.difficulty.uppercase()}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = extras.accent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-
-            Text("Step-by-Step Form Cues", style = MaterialTheme.typography.titleMedium)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                guide.steps.forEachIndexed { idx, step ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = KinetiqSquircleSmall,
-                        color = extras.cardSurfaceElevated,
-                        border = BorderStroke(0.5.dp, extras.subtleBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(extras.accent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${idx + 1}",
-                                    style = NumericSmallStyle,
-                                    color = extras.onAccent
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = step,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = KinetiqSquircleMedium,
-                color = extras.cardSurfaceElevated,
-                border = BorderStroke(0.5.dp, extras.fat.copy(alpha = 0.4f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "COMMON MISTAKE TO AVOID",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = extras.fat
-                    )
-                    Text(
-                        text = guide.commonMistake,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = KinetiqSquircleMedium,
-                color = extras.cardSurfaceElevated,
-                border = BorderStroke(0.5.dp, extras.success.copy(alpha = 0.4f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "BREATHING & TEMPO",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = extras.success
-                    )
-                    Text(
-                        text = guide.breathingCue,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1130,6 +1003,7 @@ private fun LiveExerciseCard(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     var menuExpanded by remember { mutableStateOf(false) }
     val allDone = sets.isNotEmpty() && sets.all { it.isCompleted }
     val parsedPrev = remember(previousPerformance) { parsePreviousPerformance(previousPerformance) }
@@ -1176,24 +1050,25 @@ private fun LiveExerciseCard(
             }
         }
 
-        Row(
-            modifier = Modifier
+        val supersetModifier = if (supersetGroup != null) {
+            Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-        ) {
-            if (supersetGroup != null) {
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(supersetColor)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
+                .drawBehind {
+                    val barW = 4.dp.toPx()
+                    drawRoundRect(
+                        color = supersetColor,
+                        size = Size(barW, size.height),
+                        cornerRadius = CornerRadius(barW, barW)
+                    )
+                }
+                .padding(start = 12.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        }
 
+        Box(modifier = supersetModifier) {
             KinetiqCard(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 borderColor = when {
                     allDone -> extras.success.copy(alpha = 0.45f)
                     supersetGroup != null -> supersetColor.copy(alpha = 0.4f)
@@ -1205,7 +1080,13 @@ private fun LiveExerciseCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(KinetiqSquircleSmall)
+                            .pressScaleClickable(scaleDown = 0.985f, onClick = onOpenFormCoach)
+                    ) {
                         MuscleCategoryThumbnail(
                             muscleGroup = sessionExercise.muscleEnum(),
                             size = 40.dp,
@@ -1259,10 +1140,10 @@ private fun LiveExerciseCard(
                             modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Info,
+                                imageVector = Icons.Rounded.PlayCircleOutline,
                                 contentDescription = "Form coach",
                                 tint = extras.accent,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Box {
@@ -1350,6 +1231,7 @@ private fun LiveExerciseCard(
                                     .then(
                                         if (hasUncompleted) {
                                             Modifier.pressScaleClickable(scaleDown = 0.96f) {
+                                                focusManager.clearFocus()
                                                 val prevKg = parsedPrev.weightHint?.toDoubleOrNull()?.let {
                                                     UnitConverter.toKg(it, unitSystem)
                                                 }
@@ -1378,6 +1260,7 @@ private fun LiveExerciseCard(
                                 modifier = Modifier
                                     .clip(KinetiqSquircleSmall)
                                     .pressScaleClickable(scaleDown = 0.96f) {
+                                        focusManager.clearFocus()
                                         onApplyOverloadHint(overloadHint)
                                     }
                                     .testTag("overload_chip_${sessionExercise.id}"),
@@ -1479,7 +1362,10 @@ private fun LiveExerciseCard(
                                 priorBest1Rm = priorBest1Rm,
                                 canDelete = sets.size > 1,
                                 reserveDeleteSlot = showDeleteSlot,
-                                onToggle = { onToggleSet(set) },
+                                onToggle = {
+                                    focusManager.clearFocus()
+                                    onToggleSet(set)
+                                },
                                 onCycleSetType = {
                                     val next = when (set.setTypeEnum()) {
                                         SetType.WORKING -> SetType.WARMUP
@@ -1512,6 +1398,7 @@ private fun LiveExerciseCard(
                                 .heightIn(min = 48.dp)
                                 .clip(KinetiqSquircleSmall)
                                 .pressScaleClickable {
+                                    focusManager.clearFocus()
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val curDisplay = UnitConverter.displayWeightValue(nextUncompleted.weightKg ?: 0.0, unitSystem)
                                     val nextDisplay = (curDisplay - stepDisplay).coerceAtLeast(0.0)
@@ -1533,6 +1420,7 @@ private fun LiveExerciseCard(
                                 .heightIn(min = 48.dp)
                                 .clip(KinetiqSquircleSmall)
                                 .pressScaleClickable {
+                                    focusManager.clearFocus()
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val curDisplay = UnitConverter.displayWeightValue(nextUncompleted.weightKg ?: 0.0, unitSystem)
                                     val nextDisplay = curDisplay + stepDisplay
@@ -1587,12 +1475,16 @@ private fun LiveSetRow(
     val extras = KinetiqThemeExtras.colors
     val setType = set.setTypeEnum()
     val isLivePr = remember(set.isCompleted, set.weightKg, set.actualReps, setType, priorBest1Rm) {
-        if (!set.isCompleted || setType == SetType.WARMUP || priorBest1Rm == null || priorBest1Rm <= 0.0) {
+        if (!set.isCompleted || setType == SetType.WARMUP || priorBest1Rm == null || priorBest1Rm <= 0.0 || set.actualReps <= 0) {
             false
         } else {
             val wt = set.weightKg ?: 0.0
-            val epley = if (wt > 0.0) wt * (1.0 + set.actualReps / 30.0) else set.actualReps.toDouble()
-            epley > priorBest1Rm && set.actualReps > 0
+            val est1Rm = if (wt > 0.0) {
+                if (set.actualReps == 1) wt else wt * (1.0 + set.actualReps / 30.0)
+            } else {
+                set.actualReps.toDouble()
+            }
+            est1Rm > priorBest1Rm
         }
     }
     val formatWeight = { kg: Double? ->
@@ -1621,18 +1513,8 @@ private fun LiveSetRow(
         }
     }
 
-    val rowBg by animateColorAsState(
-        targetValue = if (set.isCompleted) extras.successContainer else extras.cardSurfaceElevated,
-        label = "set_row_bg"
-    )
-    val checkScale by animateFloatAsState(
-        targetValue = if (set.isCompleted) 1.05f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "set_check_scale"
-    )
+    val rowBg = if (set.isCompleted) extras.successContainer else extras.cardSurfaceElevated
+    val checkScale = if (set.isCompleted) 1.04f else 1f
 
     Row(
         modifier = Modifier
@@ -1669,36 +1551,43 @@ private fun LiveSetRow(
             setType == SetType.FAILURE -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(badgeBg)
-                .border(0.5.dp, extras.subtleBorder, CircleShape)
-                .clickable(onClick = onCycleSetType)
-                .testTag("set_type_${set.id}"),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier.width(30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = badgeLabel,
-                style = NumericSmallStyle,
-                color = badgeFg
-            )
-        }
-
-        if (isLivePr) {
-            Surface(
-                shape = KinetiqSquircleSmall,
-                color = extras.accentContainer,
-                border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.6f))
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg)
+                    .border(0.5.dp, extras.subtleBorder, CircleShape)
+                    .clickable(onClick = onCycleSetType)
+                    .testTag("set_type_${set.id}"),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "PR",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extras.accent,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    text = badgeLabel,
+                    style = NumericSmallStyle,
+                    color = badgeFg
                 )
+            }
+            if (isLivePr) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = extras.accentContainer,
+                    border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.6f))
+                ) {
+                    Text(
+                        text = "PR",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 9.sp),
+                        color = extras.accent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                    )
+                }
             }
         }
 
@@ -1863,20 +1752,11 @@ private fun CompactNumberInput(
             value = value,
             onValueChange = { next ->
                 val allowed = if (isDecimal) {
-                    buildString {
-                        var seenDot = false
-                        for (ch in next) {
-                            if (ch.isDigit()) append(ch)
-                            else if (ch == '.' && !seenDot) {
-                                seenDot = true
-                                append(ch)
-                            }
-                        }
-                    }
+                    UnitConverter.sanitizeDecimalInput(next, maxLength = 6)
                 } else {
-                    next.filter { it.isDigit() }
+                    next.filter { it.isDigit() }.take(6)
                 }
-                if (allowed.length <= 6) onValueChange(allowed)
+                onValueChange(allowed)
             },
             singleLine = true,
             textStyle = NumericMediumStyle.copy(
@@ -1903,6 +1783,7 @@ fun WorkoutCompletionDialog(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }

@@ -601,7 +601,7 @@ class DatabaseMigrationAndPersistenceTest {
         val backupManager = BackupManager(context, db)
         val exportedJson = backupManager.exportToJson()
         val parsedExport = JSONObject(exportedJson)
-        assertEquals(4, parsedExport.getInt("schemaVersion"))
+        assertEquals(5, parsedExport.getInt("schemaVersion"))
 
         db.nutritionDao().clearMealLogs()
         assertTrue(db.nutritionDao().getAllMealLogsOnce().isEmpty())
@@ -761,7 +761,7 @@ class DatabaseMigrationAndPersistenceTest {
         )
         val backupManager = BackupManager(context, db)
         val json = backupManager.exportToJson()
-        assertEquals(4, JSONObject(json).getInt("schemaVersion"))
+        assertEquals(5, JSONObject(json).getInt("schemaVersion"))
 
         db.workoutSessionDao().clearAllSessions()
         backupManager.importFromJson(json)
@@ -841,7 +841,7 @@ class DatabaseMigrationAndPersistenceTest {
         // Export v4 backup and restore -> verify rpe and supersetGroupId survive roundtrip
         val backupManager = BackupManager(context, db)
         val v4Json = backupManager.exportToJson()
-        assertEquals(4, JSONObject(v4Json).getInt("schemaVersion"))
+        assertEquals(5, JSONObject(v4Json).getInt("schemaVersion"))
 
         db.workoutSessionDao().clearAllSessions()
         backupManager.importFromJson(v4Json)
@@ -967,5 +967,86 @@ class DatabaseMigrationAndPersistenceTest {
         assertEquals(9.0, updated.rpe!!, 0.001)
         assertTrue(updated.isCompleted)
         assertEquals(123456L, updated.completedAtMillis)
+    }
+
+    @Test
+    fun `persistActiveSessionDuration does not resurrect completed or paused sessions`() = runBlocking {
+        repository.ensureSeeded()
+        val sessionId = repository.startQuickEmptyWorkout()
+        val activeSession = db.workoutSessionDao().getAllSessionsOnce().first { it.id == sessionId }
+        repository.setSessionPaused(activeSession, paused = true, elapsedSeconds = 45L)
+        repository.persistActiveSessionDuration(activeSession, 999L)
+        val pausedSession = db.workoutSessionDao().getAllSessionsOnce().first { it.id == sessionId }
+        assertEquals(SessionStatus.PAUSED.name, pausedSession.status)
+        assertEquals(45L, pausedSession.durationSeconds)
+
+        repository.finishSession(pausedSession, elapsedSeconds = 120L, notes = "Done")
+        repository.persistActiveSessionDuration(pausedSession, 5000L)
+        val completedSession = db.workoutSessionDao().getAllSessionsOnce().first { it.id == sessionId }
+        assertEquals(SessionStatus.COMPLETED.name, completedSession.status)
+        assertEquals(120L, completedSession.durationSeconds)
+    }
+
+    @Test
+    fun `backup rejects header-only truncated json without wiping existing database and exports schemaVersion 5`() = runBlocking {
+        repository.ensureSeeded()
+        val backupManager = BackupManager(context, db)
+        val exported = JSONObject(backupManager.exportToJson())
+        assertEquals(5, exported.getInt("schemaVersion"))
+
+        val beforeExercises = db.exerciseDao().getAllOnce().size
+        var threw = false
+        try {
+            backupManager.importFromJson("""{"app":"Kinetiq","schemaVersion":5}""")
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertEquals(beforeExercises, db.exerciseDao().getAllOnce().size)
+    }
+
+    @Test
+    fun `removing and adding session exercises keeps unique orderIndex and merges adjacent supersets cleanly`() = runBlocking {
+        repository.ensureSeeded()
+        val exercises = db.exerciseDao().getAllOnce().take(5)
+        val sessionId = repository.startQuickEmptyWorkout()
+        repository.addExercisesToActiveSession(sessionId, exercises.take(4))
+
+        val initial = db.workoutSessionDao().getSessionExercisesOnce(sessionId)
+        assertEquals(4, initial.size)
+
+        // Link (0,1) into SS A and (2,3) into SS B, then link (1,2) to merge all 4 into SS A
+        repository.toggleSessionSupersetWithNext(sessionId, initial[0].id)
+        repository.toggleSessionSupersetWithNext(sessionId, initial[2].id)
+        repository.toggleSessionSupersetWithNext(sessionId, initial[1].id)
+        val merged = db.workoutSessionDao().getSessionExercisesOnce(sessionId)
+        assertEquals(listOf("A", "A", "A", "A"), merged.map { it.supersetGroupId })
+
+        // Remove middle exercise and append another; orderIndex must remain strictly increasing
+        repository.removeSessionExercise(merged[1].id)
+        repository.addExercisesToActiveSession(sessionId, listOf(exercises[4]))
+        val afterAdd = db.workoutSessionDao().getSessionExercisesOnce(sessionId)
+        val indices = afterAdd.map { it.orderIndex }
+        assertEquals(indices.distinct().size, indices.size)
+        assertEquals(indices.sorted(), indices)
+    }
+
+    @Test
+    fun `backdated weigh-in preserves newer profile weight and guarded mutations return false on invalid ops`() = runBlocking {
+        repository.ensureSeeded()
+        repository.addBodyProgress(BodyProgressEntity(dateIso = "2026-12-10", weightKg = 78.5))
+        assertEquals(78.5, db.userProfileDao().getProfileOnce()!!.currentWeightKg, 0.001)
+
+        // Logging an older weigh-in must not overwrite the newer currentWeightKg
+        repository.addBodyProgress(BodyProgressEntity(dateIso = "2026-11-01", weightKg = 84.0))
+        assertEquals(78.5, db.userProfileDao().getProfileOnce()!!.currentWeightKg, 0.001)
+
+        // Guarded return values
+        val allPlans = db.workoutPlanDao().getPlansOnce()
+        allPlans.drop(1).forEach { assertTrue(repository.deleteTrainingPlan(it.id)) }
+        val onlyPlan = db.workoutPlanDao().getPlansOnce().single()
+        assertFalse(repository.deleteTrainingPlan(onlyPlan.id))
+        assertFalse(repository.quickAddCalories("2026-12-10", MealType.SNACK, "Zero", 0, 0.0, 0.0, 0.0))
+        assertFalse(repository.logWater("2026-12-10", 0))
     }
 }

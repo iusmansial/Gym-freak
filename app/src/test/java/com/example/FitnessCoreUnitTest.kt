@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.local.BodyProgressDao
 import com.example.data.local.ExerciseCoachingGuide
+import com.example.data.local.ExerciseMotionType
 import com.example.data.local.ExerciseDao
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.KinetiqDatabase
@@ -28,7 +29,13 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
+import com.example.ui.components.ExerciseClipFormat
+import com.example.ui.components.ExerciseClipRegistry
+import com.example.ui.components.HighlightMuscleZone
 import com.example.ui.components.calculatePlatesPerSide
+import com.example.ui.components.computeFitCenterTransform
+import com.example.ui.components.computeSeekMillis
+import com.example.ui.components.resolveHighlightZones
 import com.example.ui.viewmodel.FitnessViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -670,5 +677,328 @@ class FitnessCoreUnitTest {
             3L to listOf(WorkoutSetEntity(id = 31, sessionExerciseId = 3, setNumber = 1, targetReps = 12, actualReps = 12, isCompleted = false, setType = SetType.WARMUP.name))
         )
         assertNull(ProGymAnalytics.nextSupersetExerciseInRound(ordered, 1L, mapOnlyWarmupAhead))
+    }
+
+    @Test
+    fun `sanitizeDecimalInput formatWeight microplates and warmup NaN guard behave safely`() {
+        assertEquals("75.25", UnitConverter.sanitizeDecimalInput("75..25abc", maxLength = 6))
+        assertEquals("123.45", UnitConverter.sanitizeDecimalInput("123.4567", maxLength = 6))
+        assertEquals("", UnitConverter.sanitizeDecimalInput("abc---", maxLength = 6))
+
+        assertEquals("11.25 kg", UnitConverter.formatWeight(11.25, UnitSystem.METRIC))
+        assertEquals("62.5 kg", UnitConverter.formatWeight(62.5, UnitSystem.METRIC))
+        assertEquals("0 kg", UnitConverter.formatWeight(Double.NaN, UnitSystem.METRIC))
+        assertEquals("0.0 lb", UnitConverter.formatWeight(Double.POSITIVE_INFINITY, UnitSystem.IMPERIAL))
+
+        assertTrue(ProGymAnalytics.generateWarmupRamp(Double.NaN, UnitSystem.METRIC).isEmpty())
+        assertTrue(ProGymAnalytics.generateWarmupRamp(Double.POSITIVE_INFINITY, UnitSystem.METRIC).isEmpty())
+        assertTrue(ProGymAnalytics.generateWarmupRamp(0.0, UnitSystem.METRIC).isEmpty())
+    }
+
+    @Test
+    fun `estimateOneRepMax handles zero reps exact single rep without inflation multi rep and bodyweight`() {
+        assertEquals(0.0, FitnessViewModel.estimateOneRepMax(100.0, 0), 0.0001)
+        assertEquals(0.0, FitnessViewModel.estimateOneRepMax(100.0, -2), 0.0001)
+        // 1-rep max must equal lifted weight directly (no +3.33% Epley inflation)
+        assertEquals(100.0, FitnessViewModel.estimateOneRepMax(100.0, 1), 0.0001)
+        // Multi-rep Epley: 80 * (1 + 6/30) = 96.0
+        assertEquals(96.0, FitnessViewModel.estimateOneRepMax(80.0, 6), 0.0001)
+        // Bodyweight fallback
+        assertEquals(15.0, FitnessViewModel.estimateOneRepMax(0.0, 15), 0.0001)
+        assertEquals(0.0, FitnessViewModel.estimateOneRepMax(Double.NaN, 10), 0.0001)
+    }
+
+    @Test
+    fun `ad manager respects onboarding active workout 4-hour cooldown and 2-minute interstitial gate`() {
+        val now = 10_000_000_000L
+        assertFalse(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = false, isWorkoutActive = false, lastShownMillis = 0L, nowMillis = now))
+        assertFalse(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = true, isWorkoutActive = true, lastShownMillis = 0L, nowMillis = now))
+        assertTrue(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = true, isWorkoutActive = false, lastShownMillis = 0L, nowMillis = now))
+        assertFalse(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = true, isWorkoutActive = false, lastShownMillis = now - 1000L, nowMillis = now))
+        assertTrue(
+            com.example.ads.KinetiqAdManager.canShowAppOpenAd(
+                hasCompletedOnboarding = true,
+                isWorkoutActive = false,
+                lastShownMillis = now - com.example.ads.KinetiqAdManager.APP_OPEN_COOLDOWN_MS,
+                nowMillis = now
+            )
+        )
+
+        assertFalse(com.example.ads.KinetiqAdManager.isWorkoutEligibleForInterstitial(119L))
+        assertTrue(com.example.ads.KinetiqAdManager.isWorkoutEligibleForInterstitial(120L))
+    }
+
+    @Test
+    fun `exercise coaching guide resolves motion types phase labels and video search urls for all starter and custom exercises`() {
+        val starter = SeedData.starterExercises()
+        starter.forEach { ex ->
+            val guide = ExerciseCoachingGuide.forExercise(ex)
+            assertEquals("Expected 3 steps for ${ex.name}", 3, guide.steps.size)
+            assertEquals("Expected 3 phase labels for ${ex.name}", 3, guide.phaseLabels.size)
+            assertTrue(guide.phaseLabels.all { it.isNotBlank() })
+            assertTrue(guide.tempoLabel.isNotBlank())
+        }
+
+        // Verify distinct representative motion mappings
+        assertEquals(
+            com.example.data.local.ExerciseMotionType.BENCH_PRESS,
+            ExerciseCoachingGuide.resolveMotionType(starter.first { it.name == "Barbell Bench Press" })
+        )
+        assertEquals(
+            com.example.data.local.ExerciseMotionType.INCLINE_PRESS,
+            ExerciseCoachingGuide.resolveMotionType(starter.first { it.name == "Incline Dumbbell Press" })
+        )
+        assertEquals(
+            com.example.data.local.ExerciseMotionType.PULL_UP,
+            ExerciseCoachingGuide.resolveMotionType(starter.first { it.name == "Pull-Ups" })
+        )
+        assertEquals(
+            com.example.data.local.ExerciseMotionType.SQUAT,
+            ExerciseCoachingGuide.resolveMotionType(starter.first { it.name == "Barbell Back Squat" })
+        )
+        assertEquals(
+            com.example.data.local.ExerciseMotionType.DEADLIFT_HINGE,
+            ExerciseCoachingGuide.resolveMotionType(starter.first { it.name == "Romanian Deadlift" })
+        )
+        assertEquals(
+            com.example.data.local.ExerciseMotionType.PLANK_HOLD,
+            ExerciseCoachingGuide.resolveMotionType(starter.first { it.name == "Forearm Plank (Seconds)" })
+        )
+
+        // Verify fallback for unknown custom exercises across every muscle group
+        MuscleGroup.entries.forEach { mg ->
+            val custom = ExerciseEntity(
+                name = "Custom Movement ${mg.name}",
+                muscleGroup = mg.name,
+                equipment = Equipment.DUMBBELL.name,
+                instructions = "",
+                isCustom = true
+            )
+            val guide = ExerciseCoachingGuide.forExercise(custom)
+            assertEquals(3, guide.steps.size)
+            assertEquals(3, guide.phaseLabels.size)
+            assertTrue(guide.steps.all { it.isNotBlank() })
+        }
+
+        // Verify YouTube video search URL encoding & blank fallback
+        val urlAmp = ExerciseCoachingGuide.videoSearchUrl("Barbell Clean & Press")
+        assertTrue(urlAmp.startsWith("https://www.youtube.com/results?search_query="))
+        assertFalse(urlAmp.contains(" "))
+        assertTrue(urlAmp.contains("%26"))
+
+        val urlBlank = ExerciseCoachingGuide.videoSearchUrl("   ")
+        assertTrue(urlBlank.contains("strength+training"))
+    }
+
+    @Test
+    fun `exercise coaching guide avoids substring collisions and preserves custom instructions`() {
+        val starterByName = SeedData.starterExercises().associateBy { it.name }
+
+        // Leg Press Calf Raise must map to CALF_RAISE and calf cues, not squat/leg press
+        val legPressCalf = starterByName.getValue("Leg Press Calf Raise")
+        assertEquals(com.example.data.local.ExerciseMotionType.CALF_RAISE, ExerciseCoachingGuide.resolveMotionType(legPressCalf))
+        val legPressCalfGuide = ExerciseCoachingGuide.forExercise(legPressCalf)
+        assertTrue(legPressCalfGuide.steps.joinToString(" ").contains("balls of your feet", ignoreCase = true))
+        assertFalse(legPressCalfGuide.steps.joinToString(" ").contains("squat", ignoreCase = true))
+
+        // Leg curls must NOT receive bicep/elbow curl cues
+        listOf("Lying Leg Curl", "Seated Leg Curl", "Nordic Hamstring Curl").forEach { name ->
+            val ex = starterByName.getValue(name)
+            assertEquals(com.example.data.local.ExerciseMotionType.LEG_CURL, ExerciseCoachingGuide.resolveMotionType(ex))
+            val g = ExerciseCoachingGuide.forExercise(ex)
+            assertTrue("Expected hamstring cue for $name", g.steps.joinToString(" ").contains("hamstring", ignoreCase = true))
+            assertFalse("Unexpected elbow cue for $name", g.breathingCue.contains("elbow", ignoreCase = true))
+        }
+
+        // Bulgarian Split Squat must receive unilateral lunge cues, not bilateral squat cues
+        val splitSquat = starterByName.getValue("Bulgarian Split Squat")
+        assertEquals(com.example.data.local.ExerciseMotionType.LUNGE, ExerciseCoachingGuide.resolveMotionType(splitSquat))
+        val splitGuide = ExerciseCoachingGuide.forExercise(splitSquat)
+        assertEquals("Split Stance", splitGuide.phaseLabels[0])
+
+        // Banded Squat-to-Press must receive full-body cues, not squat-only cues
+        val squatToPress = starterByName.getValue("Banded Squat-to-Press")
+        assertEquals(com.example.data.local.ExerciseMotionType.FULL_BODY_EXPLOSIVE, ExerciseCoachingGuide.resolveMotionType(squatToPress))
+        assertEquals("Drive Overhead", ExerciseCoachingGuide.forExercise(squatToPress).phaseLabels[2])
+
+        // Incline Dumbbell Press must get chest press cues
+        val inclineDb = starterByName.getValue("Incline Dumbbell Press")
+        assertEquals("Press to Lockout", ExerciseCoachingGuide.forExercise(inclineDb).phaseLabels[2])
+
+        // Weighted Chest Dips must get chest dip cues, not triceps-only hinge cues
+        val chestDip = starterByName.getValue("Weighted Chest Dips")
+        val chestDipGuide = ExerciseCoachingGuide.forExercise(chestDip)
+        assertEquals("Support & Lean", chestDipGuide.phaseLabels[0])
+        assertFalse(chestDipGuide.steps.joinToString(" ").contains("triceps heads", ignoreCase = true))
+
+        // Straight-Arm Cable Pulldown must get lat sweep cues, not hang/chest-to-bar cues
+        val straightArm = starterByName.getValue("Straight-Arm Cable Pulldown")
+        val straightArmGuide = ExerciseCoachingGuide.forExercise(straightArm)
+        assertEquals("Sweep to Thighs", straightArmGuide.phaseLabels[1])
+
+        // Isometric holds (Bottoms-Up Hold, Wall Sit, Dead Hang) must get isometric cues
+        val bottomsUp = starterByName.getValue("Kettlebell Bottoms-Up Hold")
+        assertFalse(ExerciseCoachingGuide.resolveMotionType(bottomsUp) == com.example.data.local.ExerciseMotionType.OVERHEAD_PRESS)
+        assertTrue(ExerciseCoachingGuide.forExercise(bottomsUp).tempoLabel.contains("Isometric"))
+
+        val wallSit = starterByName.getValue("Wall Sit (Seconds)")
+        assertTrue(ExerciseCoachingGuide.forExercise(wallSit).tempoLabel.contains("Isometric"))
+
+        val deadHang = starterByName.getValue("Dead Hang (Seconds)")
+        assertTrue(ExerciseCoachingGuide.forExercise(deadHang).tempoLabel.contains("Isometric"))
+
+        // Custom exercise instructions must not be silently discarded
+        val customBench = ExerciseEntity(
+            name = "My Pause Bench Press",
+            muscleGroup = MuscleGroup.CHEST.name,
+            equipment = Equipment.BARBELL.name,
+            instructions = "Pause 3 full seconds on lower sternum before driving.",
+            isCustom = true
+        )
+        val customGuide = ExerciseCoachingGuide.forExercise(customBench)
+        assertTrue(customGuide.steps.first().contains("Pause 3 full seconds"))
+    }
+
+    @Test
+    fun `toon bodybuilder resolveHighlightZones covers all motion types and specific target muscles`() {
+        // Every ExerciseMotionType must produce at least one primary muscle zone for every MuscleGroup
+        ExerciseMotionType.entries.forEach { motion ->
+            MuscleGroup.entries.forEach { muscle ->
+                val spec = resolveHighlightZones(motion, muscle)
+                assertTrue("Expected primary highlight for $motion / $muscle", spec.primary.isNotEmpty())
+            }
+        }
+
+        // Verify signature compound & isolation muscle highlights
+        val benchSpec = resolveHighlightZones(ExerciseMotionType.BENCH_PRESS, MuscleGroup.CHEST)
+        assertTrue(HighlightMuscleZone.CHEST in benchSpec.primary)
+        assertTrue(HighlightMuscleZone.TRICEPS in benchSpec.secondary)
+
+        val chestDipSpec = resolveHighlightZones(ExerciseMotionType.DIP, MuscleGroup.CHEST)
+        assertTrue(HighlightMuscleZone.CHEST in chestDipSpec.primary)
+        val tricepsDipSpec = resolveHighlightZones(ExerciseMotionType.DIP, MuscleGroup.TRICEPS)
+        assertTrue(HighlightMuscleZone.TRICEPS in tricepsDipSpec.primary)
+
+        val squatSpec = resolveHighlightZones(ExerciseMotionType.SQUAT, MuscleGroup.QUADRICEPS)
+        assertTrue(HighlightMuscleZone.QUADS in squatSpec.primary)
+        assertTrue(HighlightMuscleZone.GLUTES in squatSpec.secondary)
+
+        val gluteSquatSpec = resolveHighlightZones(ExerciseMotionType.SQUAT, MuscleGroup.GLUTES)
+        assertTrue(HighlightMuscleZone.GLUTES in gluteSquatSpec.primary)
+        assertTrue(HighlightMuscleZone.QUADS in gluteSquatSpec.secondary)
+
+        val rdlSpec = resolveHighlightZones(ExerciseMotionType.DEADLIFT_HINGE, MuscleGroup.HAMSTRINGS)
+        assertTrue(HighlightMuscleZone.HAMSTRINGS in rdlSpec.primary)
+        assertTrue(HighlightMuscleZone.GLUTES in rdlSpec.secondary)
+
+        val pullUpSpec = resolveHighlightZones(ExerciseMotionType.PULL_UP, MuscleGroup.BACK)
+        assertTrue(HighlightMuscleZone.LATS_BACK in pullUpSpec.primary)
+        assertTrue(HighlightMuscleZone.BICEPS in pullUpSpec.secondary)
+
+        val curlSpec = resolveHighlightZones(ExerciseMotionType.BICEP_CURL, MuscleGroup.BICEPS)
+        assertEquals(setOf(HighlightMuscleZone.BICEPS), curlSpec.primary)
+
+        val triSpec = resolveHighlightZones(ExerciseMotionType.TRICEPS_EXTENSION, MuscleGroup.TRICEPS)
+        assertEquals(setOf(HighlightMuscleZone.TRICEPS), triSpec.primary)
+
+        val calfSpec = resolveHighlightZones(ExerciseMotionType.CALF_RAISE, MuscleGroup.CALVES)
+        assertEquals(setOf(HighlightMuscleZone.CALVES), calfSpec.primary)
+
+        val crunchSpec = resolveHighlightZones(ExerciseMotionType.CORE_CRUNCH, MuscleGroup.CORE)
+        assertEquals(setOf(HighlightMuscleZone.CORE), crunchSpec.primary)
+
+        // Verify all starter exercises resolve to valid non-empty muscle zones
+        SeedData.starterExercises().forEach { ex ->
+            val motion = ExerciseCoachingGuide.resolveMotionType(ex)
+            val muscle = MuscleGroup.entries.firstOrNull { it.name == ex.muscleGroup } ?: MuscleGroup.FULL_BODY
+            val spec = resolveHighlightZones(motion, muscle)
+            assertTrue("Missing primary highlight for ${ex.name}", spec.primary.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `anatomical coral highlight returns distinct visible colors for dark and light themes`() {
+        val darkCoral = com.example.ui.components.anatomicalCoralHighlight(isDark = true)
+        val lightCoral = com.example.ui.components.anatomicalCoralHighlight(isDark = false)
+        assertTrue(darkCoral != lightCoral)
+        assertTrue(darkCoral.alpha == 1f && lightCoral.alpha == 1f)
+    }
+
+    @Test
+    fun `exercise clip registry resolves mp4 dark light and webp priorities safely with aspect math`() {
+        val allBaseNames = ExerciseMotionType.entries.map { ExerciseClipRegistry.clipBaseName(it) }
+        assertEquals(24, allBaseNames.toSet().size)
+        assertTrue(allBaseNames.all { it == it.lowercase() && !it.contains(" ") })
+
+        val files = setOf("bench_press.mp4", "bench_press_dark.mp4", "squat.mp4", "pull_up.webp")
+        // Dark mode prefers dedicated _dark.mp4 over light .mp4
+        val darkBench = ExerciseClipRegistry.resolveFromSet(files, ExerciseMotionType.BENCH_PRESS, isDark = true, sdkInt = 34)
+        assertEquals("exercise_clips/bench_press_dark.mp4", darkBench?.assetPath)
+        assertEquals(ExerciseClipFormat.MP4_VIDEO, darkBench?.format)
+        assertTrue(darkBench?.isDarkVariant == true)
+
+        // Light mode picks standard .mp4
+        val lightBench = ExerciseClipRegistry.resolveFromSet(files, ExerciseMotionType.BENCH_PRESS, isDark = false, sdkInt = 34)
+        assertEquals("exercise_clips/bench_press.mp4", lightBench?.assetPath)
+        assertFalse(lightBench?.isDarkVariant == true)
+
+        // Dark mode falls back cleanly to standard .mp4 when _dark variant is absent
+        val darkSquat = ExerciseClipRegistry.resolveFromSet(files, ExerciseMotionType.SQUAT, isDark = true, sdkInt = 24)
+        assertEquals("exercise_clips/squat.mp4", darkSquat?.assetPath)
+        assertEquals(ExerciseClipFormat.MP4_VIDEO, darkSquat?.format)
+
+        // Animated WebP activates on API 28+ and safely skips on API 24-27
+        val pullUpApi28 = ExerciseClipRegistry.resolveFromSet(files, ExerciseMotionType.PULL_UP, isDark = true, sdkInt = 28)
+        assertEquals("exercise_clips/pull_up.webp", pullUpApi28?.assetPath)
+        assertEquals(ExerciseClipFormat.ANIMATED_WEBP, pullUpApi28?.format)
+        val pullUpApi24 = ExerciseClipRegistry.resolveFromSet(files, ExerciseMotionType.PULL_UP, isDark = true, sdkInt = 24)
+        assertEquals(null, pullUpApi24)
+
+        // Missing movement returns null for graceful illustrated/vector fallback
+        assertEquals(null, ExerciseClipRegistry.resolveFromSet(files, ExerciseMotionType.DIP, isDark = true, sdkInt = 34))
+
+        // Fit-center video transform math preserves aspect ratio without distortion or NaN on zero dimensions
+        val zeroSafe = computeFitCenterTransform(0, 400, 540, 400)
+        assertEquals(1f, zeroSafe.scaleX, 0.0001f)
+        assertEquals(1f, zeroSafe.scaleY, 0.0001f)
+
+        val wideVideoInSquare = computeFitCenterTransform(400, 400, 800, 400)
+        assertEquals(1f, wideVideoInSquare.scaleX, 0.0001f)
+        assertEquals(0.5f, wideVideoInSquare.scaleY, 0.0001f)
+
+        val tallVideoInWide = computeFitCenterTransform(800, 400, 400, 400)
+        assertEquals(0.5f, tallVideoInWide.scaleX, 0.0001f)
+        assertEquals(1f, tallVideoInWide.scaleY, 0.0001f)
+
+        // Phase seek timestamp bounds
+        assertEquals(0, computeSeekMillis(0, 0.5f))
+        assertEquals(1000, computeSeekMillis(2000, 0.5f))
+        assertEquals(1980, computeSeekMillis(2000, 1.5f))
+        assertEquals(0, computeSeekMillis(2000, -0.4f))
+    }
+
+    @Test
+    fun `sanitizeDecimalInput normalizes comma separator and Arabic or Persian digits`() {
+        assertEquals("75.5", UnitConverter.sanitizeDecimalInput("75,5"))
+        assertEquals("75.52", UnitConverter.sanitizeDecimalInput("75,5.2"))
+        assertEquals("82.5", UnitConverter.sanitizeDecimalInput("٨٢٫٥"))
+        assertEquals("105.2", UnitConverter.sanitizeDecimalInput("۱۰۵,۲"))
+        assertEquals("123456", UnitConverter.sanitizeDecimalInput("123456789", maxLength = 6))
+    }
+
+    @Test
+    fun `calculateRecommendedTargets guards NaN and Infinity without crashing`() {
+        val nanEstimate = FitnessRepository.calculateRecommendedTargets(
+            age = -5,
+            isMale = true,
+            heightCm = Double.NaN,
+            weightKg = Double.POSITIVE_INFINITY,
+            activityLevel = ActivityLevel.MODERATE,
+            goal = FitnessGoal.BUILD_MUSCLE
+        )
+        assertTrue(nanEstimate.calories in 1300..5000)
+        assertTrue(nanEstimate.proteinG in 70..300)
+        assertTrue(nanEstimate.fatG in 40..150)
+        assertTrue(nanEstimate.carbsG > 0)
     }
 }

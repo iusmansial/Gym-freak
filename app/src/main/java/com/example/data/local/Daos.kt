@@ -18,6 +18,18 @@ interface UserProfileDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(profile: UserProfileEntity)
+
+    @Query("UPDATE user_profile SET themeMode = :themeMode WHERE id = 1")
+    suspend fun updateThemeMode(themeMode: String)
+
+    @Query("UPDATE user_profile SET unitSystem = :unitSystem WHERE id = 1")
+    suspend fun updateUnitSystem(unitSystem: String)
+
+    @Query("UPDATE user_profile SET hasCompletedOnboarding = :completed WHERE id = 1")
+    suspend fun updateHasCompletedOnboarding(completed: Boolean)
+
+    @Query("UPDATE user_profile SET currentWeightKg = :weightKg WHERE id = 1")
+    suspend fun updateCurrentWeight(weightKg: Double)
 }
 
 @Dao
@@ -142,6 +154,12 @@ interface WorkoutSessionDao {
     @Update
     suspend fun updateSession(session: WorkoutSessionEntity)
 
+    @Query("UPDATE workout_sessions SET durationSeconds = :durationSeconds WHERE id = :sessionId AND status = 'ACTIVE'")
+    suspend fun updateActiveSessionDuration(sessionId: Long, durationSeconds: Long)
+
+    @Query("UPDATE workout_sessions SET status = :status, durationSeconds = :durationSeconds WHERE id = :sessionId AND status IN ('ACTIVE', 'PAUSED')")
+    suspend fun updateSessionStatusAndDuration(sessionId: Long, status: String, durationSeconds: Long)
+
     @Query("DELETE FROM workout_sessions WHERE id = :sessionId")
     suspend fun deleteSession(sessionId: Long)
 
@@ -195,6 +213,9 @@ interface WorkoutSessionDao {
 
     @Query("UPDATE workout_sets SET rpe = :rpe WHERE id = :setId")
     suspend fun updateSetRpe(setId: Long, rpe: Double?)
+
+    @Query("UPDATE workout_sets SET setNumber = :setNumber WHERE id = :setId")
+    suspend fun updateSetNumber(setId: Long, setNumber: Int)
 
     @Query("DELETE FROM workout_sets WHERE id = :id")
     suspend fun deleteSetById(id: Long)

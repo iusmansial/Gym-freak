@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -62,19 +63,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import android.app.Activity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.example.ads.KinetiqAdManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.local.ExerciseCoachingGuide
 import com.example.data.local.ExerciseEntity
 import com.example.data.local.RoutineExerciseEntity
 import com.example.data.local.SeedData
@@ -94,6 +98,7 @@ import com.example.data.repository.FitnessRepository
 import com.example.data.repository.RoutineExerciseInput
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ExerciseGuideSheet
 import com.example.ui.components.ExercisePickerMuscleFilter
 import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqSquircleLarge
@@ -108,6 +113,7 @@ import com.example.ui.components.pressScaleClickable
 import com.example.ui.icons.KinetiqIcons
 import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.theme.NumericSmallStyle
+import com.example.ui.theme.findActivity
 import com.example.ui.viewmodel.ExerciseRecord
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -143,8 +149,8 @@ fun WorkoutsScreen(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedDay by remember { mutableIntStateOf(FitnessRepository.todayDayOfWeekMon1()) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedDay by rememberSaveable { mutableIntStateOf(FitnessRepository.todayDayOfWeekMon1()) }
 
     val activePlan = plans.firstOrNull { it.isActive } ?: plans.firstOrNull()
     val planRoutines = remember(activePlan, routines) {
@@ -191,6 +197,8 @@ fun WorkoutsScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (selectedTab == 2) {
                             showCustomExerciseDialog = true
+                        } else if (activePlan == null) {
+                            showNewPlanDialog = true
                         } else {
                             editingRoutine = null
                             showRoutineEditor = true
@@ -258,7 +266,8 @@ fun WorkoutsScreen(
                 onEditRoutine = { r ->
                     editingRoutine = r
                     showRoutineEditor = true
-                }
+                },
+                onOpenExerciseDetail = { selectedExerciseDetail = it }
             )
             1 -> RoutinesListTab(
                 planRoutines = planRoutines,
@@ -354,6 +363,7 @@ fun WorkoutsScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = planName.isNotBlank(),
                     onClick = {
                         if (planName.isNotBlank()) {
                             onCreatePlan(planName, planDesc)
@@ -486,6 +496,7 @@ fun WorkoutsScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = newName.isNotBlank(),
                     onClick = {
                         if (newName.isNotBlank()) {
                             onRenameRoutine(target.id, newName)
@@ -517,202 +528,25 @@ fun WorkoutsScreen(
         )
     }
 
-    // Exercise Detail Bottom Sheet
+    // Exercise Detail Bottom Sheet (Unified Animated Guide + Info)
     selectedExerciseDetail?.let { ex ->
         val pr = personalRecords.firstOrNull { it.exerciseId == ex.id }
-        val guide = remember(ex.id, ex.name) { ExerciseCoachingGuide.forExercise(ex) }
-        var noteText by remember(ex.id) { mutableStateOf(ex.notes) }
-        ModalBottomSheet(
-            onDismissRequest = { selectedExerciseDetail = null },
-            containerColor = extras.cardSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        MuscleCategoryThumbnail(
-                            muscleGroup = ex.muscleEnum(),
-                            size = 48.dp,
-                            cornerRadius = 12.dp
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(ex.name, style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                "${ex.muscleEnum().label} • ${ex.equipmentEnum().label}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleExerciseFavorite(ex.id, ex.isFavorite)
-                            selectedExerciseDetail = ex.copy(isFavorite = !ex.isFavorite)
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (ex.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (ex.isFavorite) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (pr != null) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = KinetiqSquircleMedium,
-                        color = extras.accentContainer,
-                        border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.45f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text("PERSONAL RECORD", style = MaterialTheme.typography.labelSmall, color = extras.accent)
-                                val bestLabel = if (pr.bestWeightKg > 0.0) {
-                                    "${UnitConverter.formatWeight(pr.bestWeightKg, unitSystem)} × ${pr.bestReps}"
-                                } else {
-                                    "${pr.bestReps} reps"
-                                }
-                                Text(bestLabel, style = MaterialTheme.typography.titleMedium)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("EST. 1RM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    if (pr.bestWeightKg > 0.0) UnitConverter.formatWeight(pr.estimated1RmKg, unitSystem) else "${pr.bestReps} reps",
-                                    style = NumericSmallStyle
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = KinetiqSquircleSmall,
-                    color = extras.accentContainer,
-                    border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        text = "DIFFICULTY • ${guide.difficulty.uppercase()}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = extras.accent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-
-                Text("Step-by-Step Form Cues", style = MaterialTheme.typography.titleSmall)
-                guide.steps.forEachIndexed { idx, step ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(extras.cardSurfaceElevated),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${idx + 1}",
-                                style = NumericSmallStyle,
-                                color = extras.accent
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = step,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = KinetiqSquircleSmall,
-                    color = extras.cardSurfaceElevated,
-                    border = BorderStroke(0.5.dp, extras.subtleBorder)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Avoid: ${guide.commonMistake}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = extras.fat
-                        )
-                        Text(
-                            text = "Breathing: ${guide.breathingCue}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = extras.success
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Defaults: ${ex.defaultSets} sets × ${ex.defaultReps} reps • Rest ${ex.defaultRestSeconds}s" +
-                        if (ex.isBodyweight) " • Bodyweight" else "",
-                    style = NumericSmallStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text("Personal Exercise Notes") },
-                    shape = KinetiqSquircleSmall,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (ex.isCustom) {
-                        OutlinedButton(
-                            onClick = {
-                                onDeleteCustomExercise(ex.id)
-                                selectedExerciseDetail = null
-                            },
-                            shape = KinetiqSquircleMedium,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Text("Delete", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            onUpdateExerciseNotes(ex, noteText)
-                            selectedExerciseDetail = null
-                        },
-                        shape = KinetiqSquircleMedium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
-                    ) {
-                        Text("Save Notes", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
+        ExerciseGuideSheet(
+            exercise = ex,
+            unitSystem = unitSystem,
+            personalRecord = pr,
+            onToggleFavorite = { id, fav ->
+                onToggleExerciseFavorite(id, fav)
+                selectedExerciseDetail = ex.copy(isFavorite = !fav)
+            },
+            onUpdateNotes = { target, notes ->
+                onUpdateExerciseNotes(target, notes)
+            },
+            onDeleteCustom = { id ->
+                onDeleteCustomExercise(id)
+            },
+            onDismiss = { selectedExerciseDetail = null }
+        )
     }
 
     // Create Custom Exercise Dialog
@@ -754,7 +588,8 @@ private fun WeeklyScheduleTab(
     onDeletePlan: (TrainingPlanEntity) -> Unit,
     onChangeDayAssignment: (Int) -> Unit,
     onStartRoutine: (Long) -> Unit,
-    onEditRoutine: (WorkoutRoutineEntity) -> Unit
+    onEditRoutine: (WorkoutRoutineEntity) -> Unit,
+    onOpenExerciseDetail: (ExerciseEntity) -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
     if (plans.isEmpty()) {
@@ -784,6 +619,7 @@ private fun WeeklyScheduleTab(
 
     val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -907,7 +743,9 @@ private fun WeeklyScheduleTab(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 6.dp),
+                                .clip(KinetiqSquircleSmall)
+                                .pressScaleClickable(scaleDown = 0.985f) { onOpenExerciseDetail(ex) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -927,11 +765,22 @@ private fun WeeklyScheduleTab(
                                     )
                                 }
                             }
-                            Text(
-                                text = "${item.targetSets} × ${item.targetReps}",
-                                style = NumericSmallStyle,
-                                color = extras.accent
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "${item.targetSets} × ${item.targetReps}",
+                                    style = NumericSmallStyle,
+                                    color = extras.accent
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayCircleOutline,
+                                    contentDescription = "View form animation",
+                                    tint = extras.accent.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
 
@@ -1070,6 +919,7 @@ private fun RoutinesListTab(
 
     val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1243,160 +1093,170 @@ private fun ExerciseLibraryTab(
         listOf(null to "All Gear") + Equipment.entries.map { it to it.label }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search ${exercises.size} exercises...") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                    }
-                }
-            } else null,
-            singleLine = true,
-            shape = KinetiqSquircleMedium,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = extras.cardSurface,
-                unfocusedContainerColor = extras.cardSurface,
-                focusedBorderColor = extras.accent,
-                unfocusedBorderColor = extras.subtleBorder
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("exercise_search_input")
-        )
-        Spacer(modifier = Modifier.height(10.dp))
+    val bottomClearance = LocalBottomBarClearance.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "library_controls", contentType = "library_controls") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search ${exercises.size} exercises...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = KinetiqSquircleMedium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = extras.cardSurface,
+                        unfocusedContainerColor = extras.cardSurface,
+                        focusedBorderColor = extras.accent,
+                        unfocusedBorderColor = extras.subtleBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("exercise_search_input")
+                )
+                Spacer(modifier = Modifier.height(10.dp))
 
-        // Muscle Group & Favorites Filter Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            WorkoutsFilterChip(
-                label = "All",
-                selected = selectedMuscle == ExercisePickerMuscleFilter.ALL && !favoritesOnly,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    selectedMuscle = ExercisePickerMuscleFilter.ALL
-                    favoritesOnly = false
-                }
-            )
-            WorkoutsFilterChip(
-                label = "Favorites",
-                selected = favoritesOnly,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    favoritesOnly = !favoritesOnly
-                }
-            )
-            ExercisePickerMuscleFilter.entries
-                .filter { it != ExercisePickerMuscleFilter.ALL }
-                .forEach { mg ->
+                // Muscle Group & Favorites Filter Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     WorkoutsFilterChip(
-                        label = mg.label,
-                        selected = selectedMuscle == mg,
+                        label = "All",
+                        selected = selectedMuscle == ExercisePickerMuscleFilter.ALL && !favoritesOnly,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedMuscle = if (selectedMuscle == mg) ExercisePickerMuscleFilter.ALL else mg
+                            selectedMuscle = ExercisePickerMuscleFilter.ALL
+                            favoritesOnly = false
                         }
                     )
+                    WorkoutsFilterChip(
+                        label = "Favorites",
+                        selected = favoritesOnly,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            favoritesOnly = !favoritesOnly
+                        }
+                    )
+                    ExercisePickerMuscleFilter.entries
+                        .filter { it != ExercisePickerMuscleFilter.ALL }
+                        .forEach { mg ->
+                            WorkoutsFilterChip(
+                                label = mg.label,
+                                selected = selectedMuscle == mg,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedMuscle = if (selectedMuscle == mg) ExercisePickerMuscleFilter.ALL else mg
+                                }
+                            )
+                        }
                 }
-        }
 
-        Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-        // Equipment Filter Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            equipmentChoices.forEach { (eq, label) ->
-                WorkoutsFilterChip(
-                    label = label,
-                    selected = selectedEquipment == eq,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedEquipment = if (selectedEquipment == eq && eq != null) null else eq
+                // Equipment Filter Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    equipmentChoices.forEach { (eq, label) ->
+                        WorkoutsFilterChip(
+                            label = label,
+                            selected = selectedEquipment == eq,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedEquipment = if (selectedEquipment == eq && eq != null) null else eq
+                            }
+                        )
                     }
-                )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
         if (filtered.isEmpty()) {
-            EmptyStateCard(
-                icon = KinetiqIcons.FullBody,
-                title = "No matching exercises",
-                subtitle = "Try clearing your filter or create your own custom exercise.",
-                actionLabel = "Create Custom Exercise",
-                onAction = onAddCustom
-            )
+            item(key = "library_empty", contentType = "empty_state") {
+                EmptyStateCard(
+                    icon = KinetiqIcons.FullBody,
+                    title = "No matching exercises",
+                    subtitle = "Try clearing your filter or create your own custom exercise.",
+                    actionLabel = "Create Custom Exercise",
+                    onAction = onAddCustom
+                )
+            }
         } else {
-            val bottomClearance = LocalBottomBarClearance.current
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    items = filtered,
-                    key = { it.id },
-                    contentType = { "library_exercise_row" }
-                ) { ex ->
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(KinetiqSquircleMedium)
-                            .pressScaleClickable(scaleDown = 0.985f) { onOpenDetail(ex) },
-                        shape = KinetiqSquircleMedium,
-                        color = extras.cardSurface,
-                        border = BorderStroke(0.5.dp, extras.subtleBorder)
+            items(
+                items = filtered,
+                key = { it.id },
+                contentType = { "library_exercise_row" }
+            ) { ex ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(KinetiqSquircleMedium)
+                        .pressScaleClickable(scaleDown = 0.985f) { onOpenDetail(ex) },
+                    shape = KinetiqSquircleMedium,
+                    color = extras.cardSurface,
+                    border = BorderStroke(0.5.dp, extras.subtleBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MuscleCategoryThumbnail(
-                                muscleGroup = ex.muscleEnum(),
-                                size = 44.dp,
-                                cornerRadius = 12.dp
+                        MuscleCategoryThumbnail(
+                            muscleGroup = ex.muscleEnum(),
+                            size = 44.dp,
+                            cornerRadius = 12.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ex.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = ex.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${ex.muscleEnum().label} • ${ex.equipmentEnum().label} • ${ex.defaultSets}×${ex.defaultReps}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleFavorite(ex.id, ex.isFavorite)
-                                },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (ex.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = "Toggle favorite",
-                                    tint = if (ex.isFavorite) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "${ex.muscleEnum().label} • ${ex.equipmentEnum().label} • ${ex.defaultSets}×${ex.defaultReps}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircleOutline,
+                            contentDescription = "Animated form guide",
+                            tint = extras.accent.copy(alpha = 0.8f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFavorite(ex.id, ex.isFavorite)
+                            },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (ex.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Toggle favorite",
+                                tint = if (ex.isFavorite) extras.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -1464,6 +1324,7 @@ private fun WorkoutHistoryTab(
 
     val bottomClearance = LocalBottomBarClearance.current
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1655,7 +1516,7 @@ private fun CustomExerciseDialog(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedEquipment = eq
-                                if (eq == Equipment.BODYWEIGHT) isBodyweight = true
+                                isBodyweight = (eq == Equipment.BODYWEIGHT)
                             }
                         )
                     }
@@ -1712,6 +1573,7 @@ private fun CustomExerciseDialog(
         },
         confirmButton = {
             Button(
+                enabled = name.isNotBlank(),
                 onClick = {
                     if (name.isNotBlank()) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1749,8 +1611,11 @@ private fun ProgramTemplatesSheet(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val templates = remember { SeedData.programTemplates() }
+    var pendingTemplateId by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1786,7 +1651,9 @@ private fun ProgramTemplatesSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp),
+                    .weight(1f, fill = false)
+                    .heightIn(max = 560.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(
@@ -1863,7 +1730,12 @@ private fun ProgramTemplatesSheet(
                             Button(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onActivateTemplate(tpl.id)
+                                    if (KinetiqAdManager.isRewardedAdReady() && activity != null) {
+                                        pendingTemplateId = tpl.id
+                                    } else {
+                                        KinetiqAdManager.preloadRewardedAd(context)
+                                        onActivateTemplate(tpl.id)
+                                    }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1882,5 +1754,46 @@ private fun ProgramTemplatesSheet(
                 }
             }
         }
+    }
+
+    pendingTemplateId?.let { templateId ->
+        AlertDialog(
+            onDismissRequest = { pendingTemplateId = null },
+            containerColor = extras.cardSurfaceElevated,
+            shape = KinetiqSquircleLarge,
+            title = { Text("Activate Starter Program", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    text = "Watch a short video ad to support Kinetiq and activate this program, or continue directly anytime.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extras.textMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingTemplateId = null
+                        val act = activity
+                        if (act != null && KinetiqAdManager.isRewardedAdReady()) {
+                            KinetiqAdManager.showRewardedAd(act) {
+                                onActivateTemplate(templateId)
+                            }
+                        } else {
+                            onActivateTemplate(templateId)
+                        }
+                    },
+                    shape = KinetiqSquircleSmall,
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.accent, contentColor = extras.onAccent)
+                ) { Text("Watch Short Ad & Activate", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingTemplateId = null
+                        onActivateTemplate(templateId)
+                    }
+                ) { Text("Continue Without Ad") }
+            }
+        )
     }
 }

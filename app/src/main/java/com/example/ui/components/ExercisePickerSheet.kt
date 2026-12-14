@@ -23,17 +23,21 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +56,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -152,7 +157,9 @@ fun ExercisePickerSheet(
     var selectedEquipment by remember { mutableStateOf<Equipment?>(null) }
     var showEquipmentRow by remember { mutableStateOf(false) }
     var showCustomSheet by remember { mutableStateOf(false) }
+    var previewExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
     val selectedIds = remember { mutableStateListOf<Long>() }
+    val pendingCreatedById = remember { mutableStateMapOf<Long, ExerciseEntity>() }
 
     val filtered = remember(exercises, query, selectedMuscle, selectedEquipment) {
         filterAndSortExercises(
@@ -163,8 +170,11 @@ fun ExercisePickerSheet(
         )
     }
 
-    val selectedExercises = remember(exercises, selectedIds.toList()) {
-        val byId = exercises.associateBy { it.id }
+    val selectedExercises = remember(exercises, selectedIds.toList(), pendingCreatedById.size) {
+        val byId = buildMap {
+            putAll(pendingCreatedById)
+            exercises.forEach { put(it.id, it) }
+        }
         selectedIds.mapNotNull { byId[it] }
     }
 
@@ -177,6 +187,7 @@ fun ExercisePickerSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .heightIn(max = 660.dp)
                 .navigationBarsPadding()
                 .imePadding()
@@ -455,6 +466,10 @@ fun ExercisePickerSheet(
                                 onQuickAdd = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onAddSingle(ex)
+                                },
+                                onPreview = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    previewExercise = ex
                                 }
                             )
                         }
@@ -512,6 +527,7 @@ fun ExercisePickerSheet(
                 onCreateCustomExercise(newEntity) { created ->
                     showCustomSheet = false
                     if (allowMultiSelect) {
+                        pendingCreatedById[created.id] = created
                         if (!selectedIds.contains(created.id)) {
                             selectedIds.add(created.id)
                         }
@@ -521,6 +537,13 @@ fun ExercisePickerSheet(
                 }
             },
             onDismiss = { showCustomSheet = false }
+        )
+    }
+
+    previewExercise?.let { ex ->
+        ExerciseGuideSheet(
+            exercise = ex,
+            onDismiss = { previewExercise = null }
         )
     }
 }
@@ -565,7 +588,8 @@ private fun ExercisePickerRow(
     allowMultiSelect: Boolean,
     badgeLabel: String?,
     onRowClick: () -> Unit,
-    onQuickAdd: () -> Unit
+    onQuickAdd: () -> Unit,
+    onPreview: () -> Unit
 ) {
     val extras = KinetiqThemeExtras.colors
     Surface(
@@ -630,11 +654,18 @@ private fun ExercisePickerRow(
                         text = exercise.name,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (badgeLabel != null) {
+                    if (badgeLabel == "Favorite") {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Favorite",
+                            tint = extras.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    } else if (badgeLabel != null) {
                         Surface(
                             shape = KinetiqSquircleSmall,
                             color = extras.cardSurface,
@@ -662,19 +693,39 @@ private fun ExercisePickerRow(
                         text = "${exercise.muscleEnum().label} • ${exercise.equipmentEnum().label}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Text(
                         text = "${exercise.defaultSets}×${exercise.defaultReps}",
                         style = NumericSmallStyle,
-                        color = extras.textTertiary
+                        color = extras.textTertiary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(KinetiqSquircleSmall)
+                    .pressScaleClickable(scaleDown = 0.92f, onClick = onPreview)
+                    .testTag("picker_preview_${exercise.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayCircleOutline,
+                    contentDescription = "Preview ${exercise.name} animation",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             if (allowMultiSelect) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -726,6 +777,7 @@ private fun CreateCustomExerciseSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -808,7 +860,7 @@ private fun CreateCustomExerciseSheet(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedEquipment = eq
-                            if (eq == Equipment.BODYWEIGHT) isBodyweight = true
+                            isBodyweight = (eq == Equipment.BODYWEIGHT)
                         }
                     )
                 }

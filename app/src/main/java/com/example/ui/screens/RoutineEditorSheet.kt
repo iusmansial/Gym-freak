@@ -53,7 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -69,6 +71,7 @@ import com.example.data.model.ProGymAnalytics
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.RoutineExerciseInput
+import com.example.ui.components.ExerciseGuideSheet
 import com.example.ui.components.ExercisePickerSheet
 import com.example.ui.components.KinetiqSquircleMedium
 import com.example.ui.components.KinetiqSquircleSmall
@@ -151,13 +154,23 @@ fun RoutineEditorSheet(
             }
         } else {
             val sharedTag = cur.supersetGroupId ?: next.supersetGroupId ?: "TMP_${System.nanoTime()}"
+            val oldNextGroup = next.supersetGroupId
             draftItems[index] = cur.copy(supersetGroupId = sharedTag)
-            draftItems[index + 1] = next.copy(supersetGroupId = sharedTag)
+            if (oldNextGroup != null && oldNextGroup != sharedTag) {
+                for (k in (index + 1) until draftItems.size) {
+                    if (draftItems[k].supersetGroupId == oldNextGroup) {
+                        draftItems[k] = draftItems[k].copy(supersetGroupId = sharedTag)
+                    } else break
+                }
+            } else {
+                draftItems[index + 1] = next.copy(supersetGroupId = sharedTag)
+            }
         }
         normalizeDraftSupersets()
     }
 
     var showPicker by remember { mutableStateOf(false) }
+    var previewExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -192,79 +205,86 @@ fun RoutineEditorSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    nameError = false
-                },
-                label = { Text("Routine Name (e.g., Push Day)") },
-                isError = nameError,
-                supportingText = if (nameError) {
-                    { Text("Please enter a routine name") }
-                } else null,
-                singleLine = true,
-                shape = KinetiqSquircleSmall,
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("routine_name_input")
-            )
-
-            OutlinedTextField(
-                value = focusTag,
-                onValueChange = { focusTag = it },
-                label = { Text("Focus / Split Tag (e.g., Chest • Triceps)") },
-                singleLine = true,
-                shape = KinetiqSquircleSmall,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f, fill = true),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Exercises (${draftItems.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                OutlinedButton(
-                    onClick = { showPicker = true },
-                    shape = KinetiqSquircleSmall,
-                    border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.6f)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("routine_add_exercise_btn")
-                ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp), tint = extras.accent)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Exercise", color = extras.accent)
-                }
-            }
+                item(key = "routine_meta_fields", contentType = "routine_meta") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = {
+                                name = it
+                                nameError = false
+                            },
+                            label = { Text("Routine Name (e.g., Push Day)") },
+                            isError = nameError,
+                            supportingText = if (nameError) {
+                                { Text("Please enter a routine name") }
+                            } else null,
+                            singleLine = true,
+                            shape = KinetiqSquircleSmall,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("routine_name_input")
+                        )
 
-            if (draftItems.isEmpty()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = KinetiqSquircleMedium,
-                    color = extras.cardSurfaceElevated,
-                    border = BorderStroke(0.5.dp, extras.subtleBorder)
-                ) {
-                    Text(
-                        text = "No exercises added yet. Tap \"Add Exercise\" to build your routine.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                        OutlinedTextField(
+                            value = focusTag,
+                            onValueChange = { focusTag = it },
+                            label = { Text("Focus / Split Tag (e.g., Chest • Triceps)") },
+                            singleLine = true,
+                            shape = KinetiqSquircleSmall,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Exercises (${draftItems.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            OutlinedButton(
+                                onClick = { showPicker = true },
+                                shape = KinetiqSquircleSmall,
+                                border = BorderStroke(0.5.dp, extras.accent.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("routine_add_exercise_btn")
+                            ) {
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp), tint = extras.accent)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add Exercise", color = extras.accent)
+                            }
+                        }
+                    }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = true),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+
+                if (draftItems.isEmpty()) {
+                    item(key = "routine_empty_state", contentType = "routine_empty") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = KinetiqSquircleMedium,
+                            color = extras.cardSurfaceElevated,
+                            border = BorderStroke(0.5.dp, extras.subtleBorder)
+                        ) {
+                            Text(
+                                text = "No exercises added yet. Tap \"Add Exercise\" to build your routine.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                } else {
                     itemsIndexed(draftItems, key = { _, item -> item.uid }) { index, item ->
                         val ssColor = when (item.supersetGroupId) {
                             "A" -> extras.accent
@@ -288,21 +308,24 @@ fun RoutineEditorSheet(
                                     if (item.supersetGroupId != null) ssColor.copy(alpha = 0.5f) else extras.subtleBorder
                                 )
                             ) {
-                                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-                                    if (item.supersetGroupId != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(4.dp)
-                                                .fillMaxHeight()
-                                                .background(ssColor)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (item.supersetGroupId != null) {
+                                                Modifier
+                                                    .drawBehind {
+                                                        drawRect(
+                                                            color = ssColor,
+                                                            size = Size(4.dp.toPx(), size.height)
+                                                        )
+                                                    }
+                                                    .padding(start = 4.dp)
+                                            } else Modifier
                                         )
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -310,7 +333,13 @@ fun RoutineEditorSheet(
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.weight(1f)
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(KinetiqSquircleSmall)
+                                                    .pressScaleClickable(scaleDown = 0.985f) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        previewExercise = item.exercise
+                                                    }
                                             ) {
                                                 MuscleCategoryThumbnail(
                                                     muscleGroup = item.exercise.muscleEnum(),
@@ -354,9 +383,10 @@ fun RoutineEditorSheet(
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 IconButton(
                                                     onClick = {
-                                                        if (index > 0) {
-                                                            val moved = draftItems.removeAt(index)
-                                                            draftItems.add(index - 1, moved)
+                                                        val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                        if (idx > 0) {
+                                                            val moved = draftItems.removeAt(idx)
+                                                            draftItems.add(idx - 1, moved)
                                                             normalizeDraftSupersets()
                                                         }
                                                     },
@@ -367,9 +397,10 @@ fun RoutineEditorSheet(
                                                 }
                                                 IconButton(
                                                     onClick = {
-                                                        if (index < draftItems.lastIndex) {
-                                                            val moved = draftItems.removeAt(index)
-                                                            draftItems.add(index + 1, moved)
+                                                        val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                        if (idx in 0 until draftItems.lastIndex) {
+                                                            val moved = draftItems.removeAt(idx)
+                                                            draftItems.add(idx + 1, moved)
                                                             normalizeDraftSupersets()
                                                         }
                                                     },
@@ -380,8 +411,11 @@ fun RoutineEditorSheet(
                                                 }
                                                 IconButton(
                                                     onClick = {
-                                                        draftItems.removeAt(index)
-                                                        normalizeDraftSupersets()
+                                                        val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                        if (idx >= 0) {
+                                                            draftItems.removeAt(idx)
+                                                            normalizeDraftSupersets()
+                                                        }
                                                     },
                                                     modifier = Modifier.size(40.dp)
                                                 ) {
@@ -403,14 +437,20 @@ fun RoutineEditorSheet(
                                                 fieldKey = "${item.uid}_sets",
                                                 label = "Sets",
                                                 value = item.sets,
-                                                onChange = { v -> draftItems[index] = draftItems[index].copy(sets = v) },
+                                                onChange = { v ->
+                                                    val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                    if (idx >= 0) draftItems[idx] = draftItems[idx].copy(sets = v)
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
                                             TinyIntField(
                                                 fieldKey = "${item.uid}_reps",
                                                 label = "Reps",
                                                 value = item.reps,
-                                                onChange = { v -> draftItems[index] = draftItems[index].copy(reps = v) },
+                                                onChange = { v ->
+                                                    val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                    if (idx >= 0) draftItems[idx] = draftItems[idx].copy(reps = v)
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
                                             if (!item.exercise.isBodyweight) {
@@ -423,7 +463,8 @@ fun RoutineEditorSheet(
                                                     value = displayVal,
                                                     onChange = { v ->
                                                         val kg = if (v == null || v <= 0.0) null else UnitConverter.toKg(v, unitSystem)
-                                                        draftItems[index] = draftItems[index].copy(weightKg = kg)
+                                                        val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                        if (idx >= 0) draftItems[idx] = draftItems[idx].copy(weightKg = kg)
                                                     },
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -432,13 +473,15 @@ fun RoutineEditorSheet(
                                                 fieldKey = "${item.uid}_rest",
                                                 label = "Rest",
                                                 value = item.restSeconds,
-                                                onChange = { v -> draftItems[index] = draftItems[index].copy(restSeconds = v) },
+                                                onChange = { v ->
+                                                    val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                    if (idx >= 0) draftItems[idx] = draftItems[idx].copy(restSeconds = v)
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
                                     }
                                 }
-                            }
 
                             if (index < draftItems.lastIndex) {
                                 Row(
@@ -451,7 +494,8 @@ fun RoutineEditorSheet(
                                             .clip(KinetiqSquircleSmall)
                                             .pressScaleClickable(scaleDown = 0.96f) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                toggleLinkWithNext(index)
+                                                val idx = draftItems.indexOfFirst { it.uid == item.uid }
+                                                if (idx >= 0) toggleLinkWithNext(idx)
                                             }
                                             .testTag("routine_superset_link_$index"),
                                         shape = KinetiqSquircleSmall,
@@ -562,6 +606,14 @@ fun RoutineEditorSheet(
             onDismiss = { showPicker = false }
         )
     }
+
+    previewExercise?.let { ex ->
+        ExerciseGuideSheet(
+            exercise = ex,
+            unitSystem = unitSystem,
+            onDismiss = { previewExercise = null }
+        )
+    }
 }
 
 @Composable
@@ -625,17 +677,7 @@ private fun TinyDecimalField(
     OutlinedTextField(
         value = text,
         onValueChange = { raw ->
-            val sanitized = buildString {
-                var seenDot = false
-                for (ch in raw) {
-                    if (ch.isDigit()) append(ch)
-                    else if (ch == '.' && !seenDot) {
-                        seenDot = true
-                        append(ch)
-                    }
-                    if (length >= 6) break
-                }
-            }
+            val sanitized = UnitConverter.sanitizeDecimalInput(raw, maxLength = 6)
             text = sanitized
             onChange(sanitized.toDoubleOrNull())
         },

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +70,7 @@ import com.example.data.model.MuscleGroup
 import com.example.data.model.UnitConverter
 import com.example.data.model.UnitSystem
 import com.example.data.repository.FitnessRepository
+import com.example.ui.components.ExerciseGuideSheet
 import com.example.ui.components.KinetiqCard
 import com.example.ui.components.KinetiqHeroCard
 import com.example.ui.components.KinetiqSquircleLarge
@@ -129,6 +132,7 @@ fun HomeScreen(
     val todayDow = remember(todayIso) { FitnessRepository.todayDayOfWeekMon1() }
 
     var selectedDow by remember(todayIso) { mutableIntStateOf(todayDow) }
+    var previewExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
 
     val greeting = remember(todayIso) {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -264,29 +268,6 @@ fun HomeScreen(
                                     color = extras.accent
                                 )
                             }
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = extras.cardSurfaceElevated,
-                        border = BorderStroke(0.5.dp, extras.subtleBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(extras.success)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Offline",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }
@@ -497,9 +478,9 @@ fun HomeScreen(
                             } else if (activePlan != null) {
                                 Text(
                                     text = activePlan.name,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.End
                                 )
@@ -553,7 +534,12 @@ fun HomeScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 5.dp),
+                                        .clip(KinetiqSquircleSmall)
+                                        .pressScaleClickable(scaleDown = 0.985f) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            previewExercise = ex
+                                        }
+                                        .padding(vertical = 5.dp, horizontal = 4.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -576,11 +562,22 @@ fun HomeScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "${item.targetSets} × ${item.targetReps}",
-                                        style = NumericSmallStyle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.targetSets} × ${item.targetReps}",
+                                            style = NumericSmallStyle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayCircleOutline,
+                                            contentDescription = "View ${ex.name} demo",
+                                            tint = extras.accent.copy(alpha = 0.8f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -982,45 +979,62 @@ fun HomeScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Hydration",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${UnitConverter.formatWater(todayWaterMl, unitSystem)} of ${UnitConverter.formatWater(profile.waterTargetMl, unitSystem)}",
-                                style = NumericSmallStyle,
-                                color = extras.hydration
-                            )
+                        Text(
+                            text = "Hydration",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(
+                        text = "${UnitConverter.formatWater(todayWaterMl, unitSystem)} / ${UnitConverter.formatWater(profile.waterTargetMl, unitSystem)}",
+                        style = NumericSmallStyle,
+                        color = extras.hydration,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val waterSmallMl = if (unitSystem == UnitSystem.METRIC) 250 else 237
+                    val waterSmallLabel = if (unitSystem == UnitSystem.METRIC) "250 ml" else "8 oz"
+                    val waterLargeMl = if (unitSystem == UnitSystem.METRIC) 500 else 473
+                    val waterLargeLabel = if (unitSystem == UnitSystem.METRIC) "500 ml" else "16 oz"
+                    QuickWaterChip(
+                        label = waterSmallLabel,
+                        testTag = "home_water_250",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onLogWater(waterSmallMl)
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val waterSmallMl = if (unitSystem == UnitSystem.METRIC) 250 else 237
-                        val waterSmallLabel = if (unitSystem == UnitSystem.METRIC) "+250ml" else "+8 oz"
-                        val waterLargeMl = if (unitSystem == UnitSystem.METRIC) 500 else 473
-                        val waterLargeLabel = if (unitSystem == UnitSystem.METRIC) "+500ml" else "+16 oz"
-                        QuickWaterChip(
-                            label = waterSmallLabel,
-                            testTag = "home_water_250",
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onLogWater(waterSmallMl)
-                            }
-                        )
-                        QuickWaterChip(
-                            label = waterLargeLabel,
-                            testTag = "home_water_500",
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onLogWater(waterLargeMl)
-                            }
-                        )
-                    }
+                    )
+                    QuickWaterChip(
+                        label = waterLargeLabel,
+                        testTag = "home_water_500",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onLogWater(waterLargeMl)
+                        }
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+
+    previewExercise?.let { ex ->
+        ExerciseGuideSheet(
+            exercise = ex,
+            unitSystem = unitSystem,
+            onDismiss = { previewExercise = null }
+        )
     }
 }
 
@@ -1121,11 +1135,12 @@ private fun RingStatRow(
 private fun QuickWaterChip(
     label: String,
     testTag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val extras = KinetiqThemeExtras.colors
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = 48.dp)
             .clip(KinetiqSquircleSmall)
             .pressScaleClickable(scaleDown = 0.94f, onClick = onClick)
@@ -1135,20 +1150,23 @@ private fun QuickWaterChip(
         border = BorderStroke(0.5.dp, extras.subtleBorder)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Add water",
                 tint = extras.hydration,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
                 style = NumericSmallStyle,
-                color = extras.hydration
+                color = extras.hydration,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

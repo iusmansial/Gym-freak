@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -92,23 +93,18 @@ import com.example.ui.theme.NumericMediumStyle
 import com.example.ui.theme.NumericSmallStyle
 import kotlin.math.roundToInt
 
-private fun sanitizeDecimalInput(raw: String, maxLength: Int = 6): String {
-    var seenDot = false
-    val sb = StringBuilder()
+private fun sanitizeDecimalInput(raw: String, maxLength: Int = 6): String =
+    UnitConverter.sanitizeDecimalInput(raw, maxLength)
+
+private fun sanitizeIntInput(raw: String, maxLength: Int = 5): String {
+    val sb = StringBuilder(raw.length.coerceAtMost(maxLength))
     for (ch in raw) {
-        if (ch.isDigit()) {
-            sb.append(ch)
-        } else if (ch == '.' && !seenDot) {
-            seenDot = true
-            sb.append(ch)
-        }
         if (sb.length >= maxLength) break
+        val d = Character.digit(ch, 10)
+        if (d in 0..9) sb.append(('0'.code + d).toChar())
     }
     return sb.toString()
 }
-
-private fun sanitizeIntInput(raw: String, maxLength: Int = 5): String =
-    raw.filter { it.isDigit() }.take(maxLength)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,7 +248,7 @@ fun AddFoodBottomSheet(
                         onValueChange = { search = it },
                         placeholder = {
                             Text(
-                                "Search ${foods.size} offline foods...",
+                                "Search ${foods.size} foods...",
                                 color = extras.textMuted
                             )
                         },
@@ -317,7 +313,8 @@ fun AddFoodBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
-                                .heightIn(max = 380.dp),
+                                .heightIn(max = 480.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(filteredFoods, key = { it.id }) { food ->
@@ -564,7 +561,8 @@ fun AddFoodBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
-                                .heightIn(max = 380.dp),
+                                .heightIn(max = 480.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(sortedSavedMeals, key = { it.id }) { meal ->
@@ -746,7 +744,15 @@ fun AddFoodBottomSheet(
                             OutlinedTextField(
                                 value = quickProteinText,
                                 onValueChange = { quickProteinText = sanitizeDecimalInput(it, 5) },
-                                label = { Text("Protein (g)") },
+                                label = {
+                                    Text(
+                                        text = "Protein (g)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 textStyle = NumericSmallStyle,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
@@ -756,7 +762,15 @@ fun AddFoodBottomSheet(
                             OutlinedTextField(
                                 value = quickCarbsText,
                                 onValueChange = { quickCarbsText = sanitizeDecimalInput(it, 5) },
-                                label = { Text("Carbs (g)") },
+                                label = {
+                                    Text(
+                                        text = "Carbs (g)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 textStyle = NumericSmallStyle,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
@@ -766,7 +780,15 @@ fun AddFoodBottomSheet(
                             OutlinedTextField(
                                 value = quickFatText,
                                 onValueChange = { quickFatText = sanitizeDecimalInput(it, 5) },
-                                label = { Text("Fat (g)") },
+                                label = {
+                                    Text(
+                                        text = "Fat (g)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 textStyle = NumericSmallStyle,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,

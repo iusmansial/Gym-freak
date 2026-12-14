@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
 import com.example.data.local.BodyProgressEntity
 import com.example.data.local.DietPlanDayEntity
 import com.example.data.local.ExerciseEntity
@@ -22,14 +23,19 @@ import com.example.data.model.FitnessGoal
 import com.example.data.model.MealType
 import com.example.data.model.SessionStatus
 import com.example.data.model.SetType
+import com.example.data.model.ThemeMode
+import com.example.data.model.UnitSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 data class RoutineExerciseInput(
@@ -57,6 +63,8 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     private val sessionDao = db.workoutSessionDao()
     private val nutritionDao = db.nutritionDao()
     private val progressDao = db.bodyProgressDao()
+    private val seedMutex = Mutex()
+    private val sessionMutex = Mutex()
 
     val rawProfileFlow: Flow<UserProfileEntity?> = profileDao.observeProfile()
     val profileFlow: Flow<UserProfileEntity> = rawProfileFlow.map { it ?: UserProfileEntity() }
@@ -79,6 +87,12 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     val bodyProgressFlow: Flow<List<BodyProgressEntity>> = progressDao.observeAll()
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
+        seedMutex.withLock {
+            ensureSeededInternal()
+        }
+    }
+
+    private suspend fun ensureSeededInternal() = db.withTransaction {
         val existingProfile = profileDao.getProfileOnce()
         val existingExercises = exerciseDao.getAllOnce()
         val starterExercises = SeedData.starterExercises()
@@ -101,7 +115,13 @@ class FitnessRepository(private val db: KinetiqDatabase) {
             }
         }
 
-        if (existingProfile != null && existingExercises.isNotEmpty()) return@withContext
+        if (existingProfile != null &&
+            existingExercises.isNotEmpty() &&
+            planDao.getPlansOnce().isNotEmpty() &&
+            nutritionDao.getFoodsOnce().isNotEmpty()
+        ) {
+            return@withTransaction
+        }
 
         if (existingProfile == null) {
             profileDao.upsert(UserProfileEntity(hasCompletedOnboarding = false))
@@ -273,6 +293,13 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     // --- Profile & Settings ---
     suspend fun updateProfile(profile: UserProfileEntity) = profileDao.upsert(profile)
 
+    suspend fun setThemeMode(mode: ThemeMode) = profileDao.updateThemeMode(mode.name)
+
+    suspend fun setUnitSystem(unitSystem: UnitSystem) = profileDao.updateUnitSystem(unitSystem.name)
+
+    suspend fun setHasCompletedOnboarding(completed: Boolean) =
+        profileDao.updateHasCompletedOnboarding(completed)
+
     fun calculateRecommendedTargets(
         age: Int,
         isMale: Boolean,
@@ -305,15 +332,17 @@ class FitnessRepository(private val db: KinetiqDatabase) {
 
     suspend fun setActivePlan(planId: Long) = planDao.setActivePlan(planId)
 
-    suspend fun deleteTrainingPlan(planId: Long) {
+    suspend fun deleteTrainingPlan(planId: Long): Boolean = db.withTransaction {
         val plans = planDao.getPlansOnce()
-        if (plans.size <= 1) return
-        val wasActive = plans.firstOrNull { it.id == planId }?.isActive == true
+        if (plans.size <= 1) return@withTransaction false
+        val target = plans.firstOrNull { it.id == planId } ?: return@withTransaction false
+        val wasActive = target.isActive
         planDao.deletePlan(planId)
         if (wasActive) {
             val next = planDao.getPlansOnce().firstOrNull()
             if (next != null) planDao.setActivePlan(next.id)
         }
+        true
     }
 
     suspend fun saveRoutine(
@@ -323,8 +352,13 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         focusTag: String,
         notes: String,
         exercises: List<RoutineExerciseInput>
-    ): Long {
-        val finalRoutineId = if (routineId == null || routineId == 0L) {
+    ): Long = db.withTransaction {
+        val existing = if (routineId != null && routineId != 0L) {
+            planDao.getRoutineById(routineId)
+        } else {
+            null
+        }
+        val finalRoutineId = if (existing == null) {
             planDao.insertRoutine(
                 WorkoutRoutineEntity(
                     planId = planId,
@@ -334,19 +368,18 @@ class FitnessRepository(private val db: KinetiqDatabase) {
                 )
             )
         } else {
-            val existing = planDao.getRoutineById(routineId)
             planDao.updateRoutine(
                 WorkoutRoutineEntity(
-                    id = routineId,
-                    planId = existing?.planId ?: planId,
+                    id = existing.id,
+                    planId = existing.planId,
                     name = name.trim(),
                     focusTag = focusTag.trim().ifEmpty { "Strength" },
                     notes = notes.trim(),
-                    createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis()
+                    createdAtMillis = existing.createdAtMillis
                 )
             )
-            planDao.deleteExercisesForRoutine(routineId)
-            routineId
+            planDao.deleteExercisesForRoutine(existing.id)
+            existing.id
         }
 
         val normalizedGroups = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(
@@ -359,7 +392,7 @@ class FitnessRepository(private val db: KinetiqDatabase) {
                 orderIndex = index,
                 targetSets = input.targetSets.coerceIn(1, 20),
                 targetReps = input.targetReps.coerceIn(1, 500),
-                targetWeightKg = input.targetWeightKg,
+                targetWeightKg = input.targetWeightKg?.takeIf { it.isFinite() && it >= 0.0 }?.coerceAtMost(2000.0),
                 restSeconds = input.restSeconds.coerceIn(0, 600),
                 notes = input.notes.trim(),
                 supersetGroupId = normalizedGroups[index]
@@ -370,7 +403,7 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         if (usedIds.isNotEmpty()) {
             exerciseDao.recordUsage(usedIds, System.currentTimeMillis())
         }
-        return finalRoutineId
+        finalRoutineId
     }
 
     suspend fun renameRoutine(routineId: Long, newName: String) {
@@ -416,73 +449,104 @@ class FitnessRepository(private val db: KinetiqDatabase) {
 
     suspend fun updateExercise(exercise: ExerciseEntity) = exerciseDao.update(exercise)
 
-    suspend fun deleteCustomExercise(id: Long) = exerciseDao.deleteById(id)
-
-    // --- Live Workout Session Engine ---
-    suspend fun startWorkoutFromRoutine(routineId: Long): Long? {
-        val existingActive = sessionDao.getActiveSessionOnce()
-        if (existingActive != null) return existingActive.id
-
-        val routine = planDao.getRoutineById(routineId) ?: return null
-        val routineExercises = planDao.getRoutineExercisesOnce(routineId)
-        val allExercises = exerciseDao.getAllOnce().associateBy { it.id }
-
-        val sessionId = sessionDao.insertSession(
-            WorkoutSessionEntity(
-                routineId = routine.id,
-                routineName = routine.name,
-                dateIso = todayIso(),
-                startTimeMillis = System.currentTimeMillis(),
-                status = SessionStatus.ACTIVE.name
+    suspend fun deleteCustomExercise(id: Long) = db.withTransaction {
+        val affectedRoutineIds = planDao.getAllRoutineExercisesOnce()
+            .filter { it.exerciseId == id }
+            .map { it.routineId }
+            .distinct()
+        exerciseDao.deleteById(id)
+        affectedRoutineIds.forEach { routineId ->
+            val remaining = planDao.getRoutineExercisesOnce(routineId).sortedBy { it.orderIndex }
+            val normalized = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(
+                remaining.map { it.supersetGroupId }
             )
-        )
-
-        val usedExerciseIds = mutableListOf<Long>()
-        routineExercises.forEachIndexed { idx, re ->
-            val ex = allExercises[re.exerciseId] ?: return@forEachIndexed
-            usedExerciseIds += ex.id
-            val seId = sessionDao.insertSessionExercise(
-                SessionExerciseEntity(
-                    sessionId = sessionId,
-                    exerciseId = ex.id,
-                    exerciseName = ex.name,
-                    muscleGroup = ex.muscleGroup,
-                    isBodyweight = ex.isBodyweight,
-                    orderIndex = idx,
-                    restSeconds = re.restSeconds,
-                    notes = re.notes,
-                    supersetGroupId = re.supersetGroupId
-                )
-            )
-            val sets = (1..re.targetSets.coerceAtLeast(1)).map { setNum ->
-                WorkoutSetEntity(
-                    sessionExerciseId = seId,
-                    setNumber = setNum,
-                    targetReps = re.targetReps,
-                    actualReps = re.targetReps,
-                    weightKg = if (ex.isBodyweight) null else (re.targetWeightKg ?: ex.defaultWeightKg)
-                )
+            val reindexed = remaining.mapIndexed { idx, item ->
+                item.copy(orderIndex = idx, supersetGroupId = normalized[idx])
             }
-            sessionDao.insertSets(sets)
+            if (reindexed != remaining) {
+                planDao.deleteExercisesForRoutine(routineId)
+                if (reindexed.isNotEmpty()) {
+                    planDao.insertRoutineExercises(reindexed)
+                }
+            }
         }
-        if (usedExerciseIds.isNotEmpty()) {
-            exerciseDao.recordUsage(usedExerciseIds.distinct(), System.currentTimeMillis())
-        }
-        return sessionId
     }
 
-    suspend fun startQuickEmptyWorkout(title: String = "Quick Workout"): Long {
-        val existingActive = sessionDao.getActiveSessionOnce()
-        if (existingActive != null) return existingActive.id
-        return sessionDao.insertSession(
-            WorkoutSessionEntity(
-                routineId = null,
-                routineName = title,
-                dateIso = todayIso(),
-                startTimeMillis = System.currentTimeMillis(),
-                status = SessionStatus.ACTIVE.name
+    // --- Live Workout Session Engine ---
+    suspend fun startWorkoutFromRoutine(routineId: Long): Long? = sessionMutex.withLock {
+        db.withTransaction {
+            val existingActive = sessionDao.getActiveSessionOnce()
+            if (existingActive != null) return@withTransaction existingActive.id
+
+            val routine = planDao.getRoutineById(routineId) ?: return@withTransaction null
+            val routineExercises = planDao.getRoutineExercisesOnce(routineId)
+            val allExercises = exerciseDao.getAllOnce().associateBy { it.id }
+
+            val sessionId = sessionDao.insertSession(
+                WorkoutSessionEntity(
+                    routineId = routine.id,
+                    routineName = routine.name,
+                    dateIso = todayIso(),
+                    startTimeMillis = System.currentTimeMillis(),
+                    status = SessionStatus.ACTIVE.name
+                )
             )
-        )
+
+            val usedExerciseIds = mutableListOf<Long>()
+            val validRoutineExercises = routineExercises.mapNotNull { re ->
+                val ex = allExercises[re.exerciseId] ?: return@mapNotNull null
+                re to ex
+            }
+            val normalizedGroups = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(
+                validRoutineExercises.map { it.first.supersetGroupId }
+            )
+            validRoutineExercises.forEachIndexed { idx, (re, ex) ->
+                usedExerciseIds += ex.id
+                val seId = sessionDao.insertSessionExercise(
+                    SessionExerciseEntity(
+                        sessionId = sessionId,
+                        exerciseId = ex.id,
+                        exerciseName = ex.name,
+                        muscleGroup = ex.muscleGroup,
+                        isBodyweight = ex.isBodyweight,
+                        orderIndex = idx,
+                        restSeconds = re.restSeconds,
+                        notes = re.notes,
+                        supersetGroupId = normalizedGroups[idx]
+                    )
+                )
+                val sets = (1..re.targetSets.coerceAtLeast(1)).map { setNum ->
+                    WorkoutSetEntity(
+                        sessionExerciseId = seId,
+                        setNumber = setNum,
+                        targetReps = re.targetReps,
+                        actualReps = re.targetReps,
+                        weightKg = if (ex.isBodyweight) null else (re.targetWeightKg ?: ex.defaultWeightKg)
+                    )
+                }
+                sessionDao.insertSets(sets)
+            }
+            if (usedExerciseIds.isNotEmpty()) {
+                exerciseDao.recordUsage(usedExerciseIds.distinct(), System.currentTimeMillis())
+            }
+            sessionId
+        }
+    }
+
+    suspend fun startQuickEmptyWorkout(title: String = "Quick Workout"): Long = sessionMutex.withLock {
+        db.withTransaction {
+            val existingActive = sessionDao.getActiveSessionOnce()
+            if (existingActive != null) return@withTransaction existingActive.id
+            sessionDao.insertSession(
+                WorkoutSessionEntity(
+                    routineId = null,
+                    routineName = title,
+                    dateIso = todayIso(),
+                    startTimeMillis = System.currentTimeMillis(),
+                    status = SessionStatus.ACTIVE.name
+                )
+            )
+        }
     }
 
     suspend fun updateWorkoutSet(set: WorkoutSetEntity) {
@@ -494,7 +558,8 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     }
 
     suspend fun updateSetValues(setId: Long, weightKg: Double?, actualReps: Int) {
-        sessionDao.updateSetValues(setId, weightKg, actualReps.coerceIn(0, 999))
+        val safeWeight = weightKg?.takeIf { it.isFinite() && it >= 0.0 }?.coerceAtMost(2000.0)
+        sessionDao.updateSetValues(setId, safeWeight, actualReps.coerceIn(0, 999))
     }
 
     suspend fun updateSetType(setId: Long, setType: SetType) {
@@ -502,10 +567,10 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     }
 
     suspend fun updateSetRpe(setId: Long, rpe: Double?) {
-        sessionDao.updateSetRpe(setId, rpe?.coerceIn(6.0, 10.0))
+        sessionDao.updateSetRpe(setId, rpe?.takeIf { it.isFinite() }?.coerceIn(6.0, 10.0))
     }
 
-    suspend fun addSetToSessionExercise(sessionExerciseId: Long, isBodyweight: Boolean) {
+    suspend fun addSetToSessionExercise(sessionExerciseId: Long, isBodyweight: Boolean) = db.withTransaction {
         val existing = sessionDao.getSetsForExerciseOnce(sessionExerciseId)
         val last = existing.lastOrNull()
         val nextNum = (last?.setNumber ?: 0) + 1
@@ -520,12 +585,12 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         )
     }
 
-    suspend fun deleteWorkoutSet(setId: Long, sessionExerciseId: Long) {
+    suspend fun deleteWorkoutSet(setId: Long, sessionExerciseId: Long) = db.withTransaction {
         sessionDao.deleteSetById(setId)
         val remaining = sessionDao.getSetsForExerciseOnce(sessionExerciseId)
         remaining.forEachIndexed { idx, s ->
             if (s.setNumber != idx + 1) {
-                sessionDao.updateSet(s.copy(setNumber = idx + 1))
+                sessionDao.updateSetNumber(s.id, idx + 1)
             }
         }
     }
@@ -536,35 +601,37 @@ class FitnessRepository(private val db: KinetiqDatabase) {
 
     suspend fun addExercisesToActiveSession(sessionId: Long, exercises: List<ExerciseEntity>) {
         if (exercises.isEmpty()) return
-        val current = sessionDao.getSessionExercisesOnce(sessionId)
-        var nextOrder = current.size
-        exercises.forEach { exercise ->
-            val seId = sessionDao.insertSessionExercise(
-                SessionExerciseEntity(
-                    sessionId = sessionId,
-                    exerciseId = exercise.id,
-                    exerciseName = exercise.name,
-                    muscleGroup = exercise.muscleGroup,
-                    isBodyweight = exercise.isBodyweight,
-                    orderIndex = nextOrder++,
-                    restSeconds = exercise.defaultRestSeconds,
-                    notes = exercise.notes
+        db.withTransaction {
+            val current = sessionDao.getSessionExercisesOnce(sessionId)
+            var nextOrder = (current.maxOfOrNull { it.orderIndex } ?: -1) + 1
+            exercises.forEach { exercise ->
+                val seId = sessionDao.insertSessionExercise(
+                    SessionExerciseEntity(
+                        sessionId = sessionId,
+                        exerciseId = exercise.id,
+                        exerciseName = exercise.name,
+                        muscleGroup = exercise.muscleGroup,
+                        isBodyweight = exercise.isBodyweight,
+                        orderIndex = nextOrder++,
+                        restSeconds = exercise.defaultRestSeconds,
+                        notes = exercise.notes
+                    )
                 )
-            )
-            val sets = (1..exercise.defaultSets.coerceAtLeast(1)).map { setNum ->
-                WorkoutSetEntity(
-                    sessionExerciseId = seId,
-                    setNumber = setNum,
-                    targetReps = exercise.defaultReps,
-                    actualReps = exercise.defaultReps,
-                    weightKg = if (exercise.isBodyweight) null else exercise.defaultWeightKg
-                )
+                val sets = (1..exercise.defaultSets.coerceAtLeast(1)).map { setNum ->
+                    WorkoutSetEntity(
+                        sessionExerciseId = seId,
+                        setNumber = setNum,
+                        targetReps = exercise.defaultReps,
+                        actualReps = exercise.defaultReps,
+                        weightKg = if (exercise.isBodyweight) null else exercise.defaultWeightKg
+                    )
+                }
+                sessionDao.insertSets(sets)
             }
-            sessionDao.insertSets(sets)
-        }
-        val usedIds = exercises.map { it.id }.filter { it > 0L }.distinct()
-        if (usedIds.isNotEmpty()) {
-            exerciseDao.recordUsage(usedIds, System.currentTimeMillis())
+            val usedIds = exercises.map { it.id }.filter { it > 0L }.distinct()
+            if (usedIds.isNotEmpty()) {
+                exerciseDao.recordUsage(usedIds, System.currentTimeMillis())
+            }
         }
     }
 
@@ -630,8 +697,14 @@ class FitnessRepository(private val db: KinetiqDatabase) {
             linked = false
         } else {
             val sharedTag = current.supersetGroupId ?: next.supersetGroupId ?: "TMP_${System.currentTimeMillis()}"
+            val oldNextGroup = next.supersetGroupId
             groups[idx] = sharedTag
             groups[idx + 1] = sharedTag
+            if (oldNextGroup != null && oldNextGroup != sharedTag) {
+                for (k in (idx + 2) until groups.size) {
+                    if (groups[k] == oldNextGroup) groups[k] = sharedTag else break
+                }
+            }
             linked = true
         }
         val normalized = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(groups)
@@ -667,13 +740,13 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     suspend fun generateWarmupSetsForExercise(
         sessionExerciseId: Long,
         unitSystem: com.example.data.model.UnitSystem
-    ): Int {
+    ): Int = db.withTransaction {
         val existing = sessionDao.getSetsForExerciseOnce(sessionExerciseId).sortedBy { it.setNumber }
         val firstWorking = existing.firstOrNull { it.setTypeEnum() != SetType.WARMUP && (it.weightKg ?: 0.0) > 0.0 }
-            ?: return 0
-        val workingKg = firstWorking.weightKg ?: return 0
+            ?: return@withTransaction 0
+        val workingKg = firstWorking.weightKg ?: return@withTransaction 0
         val specs = com.example.data.model.ProGymAnalytics.generateWarmupRamp(workingKg, unitSystem)
-        if (specs.isEmpty()) return 0
+        if (specs.isEmpty()) return@withTransaction 0
 
         val nonWarmups = existing.filter { it.setTypeEnum() != SetType.WARMUP }
         existing.filter { it.setTypeEnum() == SetType.WARMUP }.forEach { oldWarmup ->
@@ -694,47 +767,48 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         nonWarmups.forEachIndexed { idx, s ->
             val desiredNum = warmups.size + idx + 1
             if (s.setNumber != desiredNum) {
-                sessionDao.updateSet(s.copy(setNumber = desiredNum))
+                sessionDao.updateSetNumber(s.id, desiredNum)
             }
         }
-        return warmups.size
+        warmups.size
     }
 
     suspend fun setSessionPaused(session: WorkoutSessionEntity, paused: Boolean, elapsedSeconds: Long) {
-        sessionDao.updateSession(
-            session.copy(
-                status = if (paused) SessionStatus.PAUSED.name else SessionStatus.ACTIVE.name,
-                durationSeconds = elapsedSeconds
-            )
+        sessionDao.updateSessionStatusAndDuration(
+            sessionId = session.id,
+            status = if (paused) SessionStatus.PAUSED.name else SessionStatus.ACTIVE.name,
+            durationSeconds = elapsedSeconds.coerceAtLeast(0L)
         )
     }
 
     suspend fun persistActiveSessionDuration(session: WorkoutSessionEntity, elapsedSeconds: Long) {
-        sessionDao.updateSession(session.copy(durationSeconds = elapsedSeconds))
+        sessionDao.updateActiveSessionDuration(session.id, elapsedSeconds.coerceAtLeast(0L))
     }
 
-    suspend fun finishSession(session: WorkoutSessionEntity, elapsedSeconds: Long, notes: String): WorkoutSessionEntity {
-        val exercises = sessionDao.getSessionExercisesOnce(session.id)
-        var completedSets = 0
-        var totalVolume = 0.0
-        exercises.filter { !it.isSkipped }.forEach { se ->
-            val sets = sessionDao.getSetsForExerciseOnce(se.id)
-            sets.filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }.forEach { s ->
-                completedSets += 1
-                totalVolume += (s.weightKg ?: 0.0) * s.actualReps
+    suspend fun finishSession(session: WorkoutSessionEntity, elapsedSeconds: Long, notes: String): WorkoutSessionEntity =
+        db.withTransaction {
+            val exercises = sessionDao.getSessionExercisesOnce(session.id)
+            var completedSets = 0
+            var totalVolume = 0.0
+            exercises.filter { !it.isSkipped }.forEach { se ->
+                val sets = sessionDao.getSetsForExerciseOnce(se.id)
+                sets.filter { it.isCompleted && it.setTypeEnum() != SetType.WARMUP }.forEach { s ->
+                    completedSets += 1
+                    val wt = s.weightKg?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                    totalVolume += wt * s.actualReps.coerceAtLeast(0)
+                }
             }
+            val completed = session.copy(
+                endTimeMillis = System.currentTimeMillis(),
+                durationSeconds = elapsedSeconds.coerceAtLeast(0L),
+                status = SessionStatus.COMPLETED.name,
+                totalSetsCompleted = completedSets,
+                totalVolumeKg = totalVolume,
+                notes = notes.trim()
+            )
+            sessionDao.updateSession(completed)
+            completed
         }
-        val completed = session.copy(
-            endTimeMillis = System.currentTimeMillis(),
-            durationSeconds = elapsedSeconds,
-            status = SessionStatus.COMPLETED.name,
-            totalSetsCompleted = completedSets,
-            totalVolumeKg = totalVolume,
-            notes = notes.trim()
-        )
-        sessionDao.updateSession(completed)
-        return completed
-    }
 
     suspend fun applyProgramTemplate(templateId: String, activate: Boolean = true): Long? {
         val template = SeedData.programTemplates().firstOrNull { it.id == templateId } ?: return null
@@ -795,70 +869,78 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         }
     }
 
-    suspend fun repeatSession(sourceSessionId: Long): Long? {
-        val existingActive = sessionDao.getActiveSessionOnce()
-        if (existingActive != null) return existingActive.id
+    suspend fun repeatSession(sourceSessionId: Long): Long? = sessionMutex.withLock {
+        db.withTransaction {
+            val existingActive = sessionDao.getActiveSessionOnce()
+            if (existingActive != null) return@withTransaction existingActive.id
 
-        val source = sessionDao.getAllSessionsOnce().firstOrNull { it.id == sourceSessionId } ?: return null
-        val sourceExercises = sessionDao.getSessionExercisesOnce(sourceSessionId).filter { !it.isSkipped }
-
-        val newSessionId = sessionDao.insertSession(
-            WorkoutSessionEntity(
-                routineId = source.routineId,
-                routineName = source.routineName,
-                dateIso = todayIso(),
-                startTimeMillis = System.currentTimeMillis(),
-                status = SessionStatus.ACTIVE.name
+            val source = sessionDao.getAllSessionsOnce().firstOrNull { it.id == sourceSessionId }
+                ?: return@withTransaction null
+            val sourceExercises = sessionDao.getSessionExercisesOnce(sourceSessionId)
+                .sortedBy { it.orderIndex }
+                .filter { !it.isSkipped }
+            val normalizedGroups = com.example.data.model.ProGymAnalytics.normalizeSupersetGroups(
+                sourceExercises.map { it.supersetGroupId }
             )
-        )
 
-        val usedExerciseIds = mutableListOf<Long>()
-        sourceExercises.forEachIndexed { idx, se ->
-            if (se.exerciseId > 0L) usedExerciseIds += se.exerciseId
-            val newSeId = sessionDao.insertSessionExercise(
-                SessionExerciseEntity(
-                    sessionId = newSessionId,
-                    exerciseId = se.exerciseId,
-                    exerciseName = se.exerciseName,
-                    muscleGroup = se.muscleGroup,
-                    isBodyweight = se.isBodyweight,
-                    orderIndex = idx,
-                    restSeconds = se.restSeconds,
-                    notes = se.notes,
-                    supersetGroupId = se.supersetGroupId
+            val newSessionId = sessionDao.insertSession(
+                WorkoutSessionEntity(
+                    routineId = source.routineId,
+                    routineName = source.routineName,
+                    dateIso = todayIso(),
+                    startTimeMillis = System.currentTimeMillis(),
+                    status = SessionStatus.ACTIVE.name
                 )
             )
-            val sourceSets = sessionDao.getSetsForExerciseOnce(se.id)
-            val newSets = if (sourceSets.isEmpty()) {
-                listOf(
-                    WorkoutSetEntity(
-                        sessionExerciseId = newSeId,
-                        setNumber = 1,
-                        targetReps = 10,
-                        actualReps = 10
+
+            val usedExerciseIds = mutableListOf<Long>()
+            sourceExercises.forEachIndexed { idx, se ->
+                if (se.exerciseId > 0L) usedExerciseIds += se.exerciseId
+                val newSeId = sessionDao.insertSessionExercise(
+                    SessionExerciseEntity(
+                        sessionId = newSessionId,
+                        exerciseId = se.exerciseId,
+                        exerciseName = se.exerciseName,
+                        muscleGroup = se.muscleGroup,
+                        isBodyweight = se.isBodyweight,
+                        orderIndex = idx,
+                        restSeconds = se.restSeconds,
+                        notes = se.notes,
+                        supersetGroupId = normalizedGroups[idx]
                     )
                 )
-            } else {
-                sourceSets.mapIndexed { sIdx, s ->
-                    WorkoutSetEntity(
-                        sessionExerciseId = newSeId,
-                        setNumber = sIdx + 1,
-                        targetReps = s.actualReps.takeIf { it > 0 } ?: s.targetReps,
-                        actualReps = s.actualReps.takeIf { it > 0 } ?: s.targetReps,
-                        weightKg = if (se.isBodyweight) null else s.weightKg,
-                        isCompleted = false,
-                        completedAtMillis = null,
-                        setType = s.setType
+                val sourceSets = sessionDao.getSetsForExerciseOnce(se.id)
+                val newSets = if (sourceSets.isEmpty()) {
+                    listOf(
+                        WorkoutSetEntity(
+                            sessionExerciseId = newSeId,
+                            setNumber = 1,
+                            targetReps = 10,
+                            actualReps = 10
+                        )
                     )
+                } else {
+                    sourceSets.mapIndexed { sIdx, s ->
+                        WorkoutSetEntity(
+                            sessionExerciseId = newSeId,
+                            setNumber = sIdx + 1,
+                            targetReps = s.actualReps.takeIf { it > 0 } ?: s.targetReps,
+                            actualReps = s.actualReps.takeIf { it > 0 } ?: s.targetReps,
+                            weightKg = if (se.isBodyweight) null else s.weightKg,
+                            isCompleted = false,
+                            completedAtMillis = null,
+                            setType = s.setType
+                        )
+                    }
                 }
+                sessionDao.insertSets(newSets)
             }
-            sessionDao.insertSets(newSets)
-        }
 
-        if (usedExerciseIds.isNotEmpty()) {
-            exerciseDao.recordUsage(usedExerciseIds.distinct(), System.currentTimeMillis())
+            if (usedExerciseIds.isNotEmpty()) {
+                exerciseDao.recordUsage(usedExerciseIds.distinct(), System.currentTimeMillis())
+            }
+            newSessionId
         }
-        return newSessionId
     }
 
     suspend fun cancelSession(sessionId: Long) {
@@ -922,9 +1004,9 @@ class FitnessRepository(private val db: KinetiqDatabase) {
         proteinG: Double = 0.0,
         carbsG: Double = 0.0,
         fatG: Double = 0.0
-    ) {
+    ): Boolean {
         val safeCalories = calories.coerceAtLeast(0)
-        if (safeCalories <= 0 && proteinG <= 0.0 && carbsG <= 0.0 && fatG <= 0.0) return
+        if (safeCalories <= 0 && proteinG <= 0.0 && carbsG <= 0.0 && fatG <= 0.0) return false
         nutritionDao.insertMealLog(
             MealLogEntity(
                 dateIso = dateIso,
@@ -938,6 +1020,7 @@ class FitnessRepository(private val db: KinetiqDatabase) {
                 fatG = round1(fatG.coerceAtLeast(0.0))
             )
         )
+        return true
     }
 
     suspend fun copyDietDayToLog(dayOfWeek: Int, targetDateIso: String) {
@@ -976,19 +1059,25 @@ class FitnessRepository(private val db: KinetiqDatabase) {
     suspend fun deleteDietPlanEntry(id: String) = nutritionDao.deleteDietPlanDay(id)
 
     // --- Hydration ---
-    suspend fun logWater(dateIso: String, amountMl: Int) {
-        if (amountMl <= 0) return
+    suspend fun logWater(dateIso: String, amountMl: Int): Boolean {
+        if (amountMl <= 0) return false
         nutritionDao.insertWaterLog(WaterLogEntity(dateIso = dateIso, amountMl = amountMl))
+        return true
     }
 
     suspend fun deleteWaterLog(id: Long) = nutritionDao.deleteWaterLog(id)
 
     // --- Body Progress ---
-    suspend fun addBodyProgress(entry: BodyProgressEntity) {
+    suspend fun addBodyProgress(entry: BodyProgressEntity) = db.withTransaction {
         progressDao.insert(entry)
-        entry.weightKg?.let { newWeight ->
-            val current = profileDao.getProfileOnce() ?: UserProfileEntity()
-            profileDao.upsert(current.copy(currentWeightKg = newWeight))
+        val newWeight = entry.weightKg?.takeIf { it.isFinite() && it > 0.0 }
+        if (newWeight != null) {
+            val latestDate = progressDao.getAllOnce()
+                .filter { it.weightKg != null }
+                .maxOfOrNull { it.dateIso }
+            if (latestDate == null || entry.dateIso >= latestDate) {
+                profileDao.updateCurrentWeight(newWeight.coerceIn(30.0, 300.0))
+            }
         }
     }
 
@@ -1000,17 +1089,21 @@ class FitnessRepository(private val db: KinetiqDatabase) {
 
     // --- Reset Data ---
     suspend fun resetAllData() = withContext(Dispatchers.IO) {
-        sessionDao.clearAllSessions()
-        planDao.clearAllPlans()
-        exerciseDao.clearAll()
-        nutritionDao.clearFoods()
-        nutritionDao.clearMealLogs()
-        nutritionDao.clearSavedMeals()
-        nutritionDao.clearDietPlanDays()
-        nutritionDao.clearWaterLogs()
-        progressDao.clearAll()
-        profileDao.upsert(UserProfileEntity())
-        ensureSeeded()
+        seedMutex.withLock {
+            db.withTransaction {
+                sessionDao.clearAllSessions()
+                planDao.clearAllPlans()
+                exerciseDao.clearAll()
+                nutritionDao.clearFoods()
+                nutritionDao.clearMealLogs()
+                nutritionDao.clearSavedMeals()
+                nutritionDao.clearDietPlanDays()
+                nutritionDao.clearWaterLogs()
+                progressDao.clearAll()
+                profileDao.upsert(UserProfileEntity())
+                ensureSeededInternal()
+            }
+        }
     }
 
     private fun round1(value: Double): Double = (value * 10.0).roundToInt() / 10.0
@@ -1025,22 +1118,23 @@ class FitnessRepository(private val db: KinetiqDatabase) {
             goal: FitnessGoal
         ): MacroEstimate {
             // Mifflin-St Jeor equation (general estimate, not medical advice)
-            val bmr = (10.0 * weightKg) + (6.25 * heightCm) - (5.0 * age) + if (isMale) 5.0 else -161.0
+            val safeAge = age.coerceIn(12, 100)
+            val safeHeight = (if (heightCm.isFinite()) heightCm else 175.0).coerceIn(100.0, 250.0)
+            val safeWeight = (if (weightKg.isFinite()) weightKg else 75.0).coerceIn(30.0, 300.0)
+            val bmr = (10.0 * safeWeight) + (6.25 * safeHeight) - (5.0 * safeAge) + if (isMale) 5.0 else -161.0
             val tdee = bmr * activityLevel.multiplier
             val calories = (tdee + goal.calorieDelta).coerceIn(1300.0, 5000.0).roundToInt()
-            val proteinG = (weightKg * 2.0).roundToInt().coerceIn(70, 300)
+            val proteinG = (safeWeight * 2.0).roundToInt().coerceIn(70, 300)
             val fatG = ((calories * 0.27) / 9.0).roundToInt().coerceIn(40, 150)
             val remainingCalories = (calories - (proteinG * 4) - (fatG * 9)).coerceAtLeast(120)
             val carbsG = (remainingCalories / 4.0).roundToInt()
             return MacroEstimate(calories, proteinG, carbsG, fatG)
         }
 
-        private val isoFormat = ThreadLocal.withInitial {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        }
-
         private fun formatIso(date: Date): String =
-            requireNotNull(isoFormat.get()).format(date)
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getDefault()
+            }.format(date)
 
         fun todayIso(): String = formatIso(Date())
 

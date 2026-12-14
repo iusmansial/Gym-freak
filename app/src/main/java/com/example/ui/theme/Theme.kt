@@ -1,6 +1,12 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -9,12 +15,18 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.example.data.model.ThemeMode
+
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 private val ObsidianVoltColorScheme = darkColorScheme(
     primary = ObsidianVoltAccent,
@@ -107,13 +119,29 @@ fun KinetiqTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window
-            if (window != null) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !useDarkTheme
-                controller.isAppearanceLightNavigationBars = !useDarkTheme
+        DisposableEffect(view, useDarkTheme) {
+            val activity = view.context.findActivity()
+            if (activity is ComponentActivity) {
+                val darkBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                val lightBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                val navBarStyle = if (useDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.argb(0xCC, 0x09, 0x0B, 0x0E))
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.argb(0xCC, 0xF5, 0xF5, 0xF0))
+                }
+                activity.enableEdgeToEdge(
+                    statusBarStyle = if (useDarkTheme) darkBarStyle else lightBarStyle,
+                    navigationBarStyle = navBarStyle
+                )
+            } else {
+                val window = activity?.window
+                if (window != null) {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !useDarkTheme
+                    controller.isAppearanceLightNavigationBars = !useDarkTheme
+                }
             }
+            onDispose {}
         }
     }
 

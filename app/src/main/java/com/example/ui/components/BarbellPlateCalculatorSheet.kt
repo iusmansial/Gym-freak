@@ -145,8 +145,10 @@ fun BarbellPlateCalculatorSheet(
     val actualLoadedTotal = if (targetWeight <= selectedBarWeight) selectedBarWeight else selectedBarWeight + loadedPerSide * 2.0
     val remainder = ((targetWeight - actualLoadedTotal).coerceAtLeast(0.0))
 
+    val maxTargetWeight = if (isMetric) 600.0 else 1320.0
+
     fun setWeight(next: Double) {
-        val clamped = next.coerceIn(0.0, 600.0)
+        val clamped = next.coerceIn(0.0, maxTargetWeight)
         targetWeight = clamped
         weightText = formatPlateNumber(clamped)
     }
@@ -238,18 +240,13 @@ fun BarbellPlateCalculatorSheet(
             OutlinedTextField(
                 value = weightText,
                 onValueChange = { raw ->
-                    val filtered = buildString {
-                        var seenDot = false
-                        for (ch in raw) {
-                            if (ch.isDigit()) append(ch)
-                            else if (ch == '.' && !seenDot) {
-                                seenDot = true
-                                append(ch)
-                            }
-                        }
-                    }.take(6)
+                    val filtered = UnitConverter.sanitizeDecimalInput(raw, maxLength = 6)
                     weightText = filtered
-                    filtered.toDoubleOrNull()?.let { targetWeight = it.coerceIn(0.0, 600.0) }
+                    targetWeight = if (filtered.isEmpty()) {
+                        0.0
+                    } else {
+                        filtered.toDoubleOrNull()?.coerceIn(0.0, maxTargetWeight) ?: targetWeight
+                    }
                 },
                 label = { Text("Total Target Weight ($unitLabel)") },
                 singleLine = true,
