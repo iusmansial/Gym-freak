@@ -83,6 +83,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.TripleActivityRings
 import com.example.ui.components.pressScaleClickable
 import com.example.ui.icons.KinetiqIcons
+import com.example.ads.KinetiqNativeAdCard
 import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.theme.NumericLargeStyle
 import com.example.ui.theme.NumericSmallStyle
@@ -1026,6 +1027,11 @@ fun HomeScreen(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // Subtle Native Sponsor Card at the very bottom of Home (collapses to 0dp when offline or Ad-Free Pass active)
+        item(key = "home_native_ad", contentType = "home_native_ad") {
+            KinetiqNativeAdCard(modifier = Modifier.padding(bottom = 12.dp))
         }
     }
 

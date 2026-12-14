@@ -41,3 +41,9 @@
 
 # Jetpack Compose & Material3 rely on official consumer ProGuard rules bundled in their AARs
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
+
+# Google Mobile Ads SDK & UMP Consent SDK safety
+-keep class com.google.android.gms.ads.** { *; }
+-keep class com.google.android.ump.** { *; }
+-dontwarn com.google.android.gms.ads.**
+-dontwarn com.google.android.ump.**

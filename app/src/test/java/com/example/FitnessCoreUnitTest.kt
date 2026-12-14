@@ -709,12 +709,21 @@ class FitnessCoreUnitTest {
     }
 
     @Test
-    fun `ad manager respects onboarding active workout 4-hour cooldown and 2-minute interstitial gate`() {
+    fun `ad manager respects onboarding active workout 90-min cooldown ad-free pass and capped interstitials`() {
         val now = 10_000_000_000L
         assertFalse(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = false, isWorkoutActive = false, lastShownMillis = 0L, nowMillis = now))
         assertFalse(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = true, isWorkoutActive = true, lastShownMillis = 0L, nowMillis = now))
         assertTrue(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = true, isWorkoutActive = false, lastShownMillis = 0L, nowMillis = now))
         assertFalse(com.example.ads.KinetiqAdManager.canShowAppOpenAd(hasCompletedOnboarding = true, isWorkoutActive = false, lastShownMillis = now - 1000L, nowMillis = now))
+        assertFalse(
+            com.example.ads.KinetiqAdManager.canShowAppOpenAd(
+                hasCompletedOnboarding = true,
+                isWorkoutActive = false,
+                lastShownMillis = 0L,
+                nowMillis = now,
+                adFreeUntilMillis = now + 60_000L
+            )
+        )
         assertTrue(
             com.example.ads.KinetiqAdManager.canShowAppOpenAd(
                 hasCompletedOnboarding = true,
@@ -724,8 +733,56 @@ class FitnessCoreUnitTest {
             )
         )
 
-        assertFalse(com.example.ads.KinetiqAdManager.isWorkoutEligibleForInterstitial(119L))
-        assertTrue(com.example.ads.KinetiqAdManager.isWorkoutEligibleForInterstitial(120L))
+        // Workout finish interstitial gate (90s minimum)
+        assertFalse(com.example.ads.KinetiqAdManager.isWorkoutEligibleForInterstitial(89L))
+        assertTrue(com.example.ads.KinetiqAdManager.isWorkoutEligibleForInterstitial(90L))
+
+        // Transition interstitial anti-spam caps (3-min cooldown, 6/day cap, 60s app-open grace, 24h ad-free pass)
+        assertTrue(
+            com.example.ads.KinetiqAdManager.canShowTransitionInterstitial(
+                lastInterstitialMillis = 0L,
+                lastAppOpenMillis = 0L,
+                shownTodayCount = 0,
+                adFreeUntilMillis = 0L,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            com.example.ads.KinetiqAdManager.canShowTransitionInterstitial(
+                lastInterstitialMillis = now - 60_000L,
+                lastAppOpenMillis = 0L,
+                shownTodayCount = 1,
+                adFreeUntilMillis = 0L,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            com.example.ads.KinetiqAdManager.canShowTransitionInterstitial(
+                lastInterstitialMillis = 0L,
+                lastAppOpenMillis = now - 30_000L,
+                shownTodayCount = 0,
+                adFreeUntilMillis = 0L,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            com.example.ads.KinetiqAdManager.canShowTransitionInterstitial(
+                lastInterstitialMillis = 0L,
+                lastAppOpenMillis = 0L,
+                shownTodayCount = com.example.ads.KinetiqAdManager.INTERSTITIAL_DAILY_CAP,
+                adFreeUntilMillis = 0L,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            com.example.ads.KinetiqAdManager.canShowTransitionInterstitial(
+                lastInterstitialMillis = 0L,
+                lastAppOpenMillis = 0L,
+                shownTodayCount = 0,
+                adFreeUntilMillis = now + 3600_000L,
+                nowMillis = now
+            )
+        )
     }
 
     @Test

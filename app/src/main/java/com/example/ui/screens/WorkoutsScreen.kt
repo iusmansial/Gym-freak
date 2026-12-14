@@ -1730,10 +1730,15 @@ private fun ProgramTemplatesSheet(
                             Button(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (KinetiqAdManager.isRewardedAdReady() && activity != null) {
+                                    if (!KinetiqAdManager.isAdFreePassActive(context) &&
+                                        KinetiqAdManager.isRewardedAdReady() &&
+                                        activity != null
+                                    ) {
                                         pendingTemplateId = tpl.id
                                     } else {
-                                        KinetiqAdManager.preloadRewardedAd(context)
+                                        if (!KinetiqAdManager.isAdFreePassActive(context)) {
+                                            KinetiqAdManager.preloadRewardedAd(context)
+                                        }
                                         onActivateTemplate(tpl.id)
                                     }
                                 },

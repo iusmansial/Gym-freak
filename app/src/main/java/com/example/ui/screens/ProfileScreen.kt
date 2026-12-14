@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ads.KinetiqAdManager
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.ActivityLevel
@@ -816,7 +817,18 @@ fun ProfileScreen(
         item(key = "profile_backup", contentType = "profile_backup") {
             val context = LocalContext.current
             val activity = remember(context) { context.findActivity() }
+            val adFreeUntilMs by KinetiqAdManager.adFreeUntilMsFlow.collectAsStateWithLifecycle()
+            val privacyOptionsRequired by KinetiqAdManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
             var showExportAdPrompt by remember { mutableStateOf(false) }
+            var isLoadingRewardedPass by remember { mutableStateOf(false) }
+
+            val nowMs = System.currentTimeMillis()
+            val isAdFreeActive = KinetiqAdManager.isAdFreePassActiveForTimestamp(adFreeUntilMs, nowMs)
+            val remainingAdFreeHours = if (isAdFreeActive) {
+                (((adFreeUntilMs - nowMs) + 3_599_999L) / 3_600_000L).coerceAtLeast(1L)
+            } else {
+                0L
+            }
 
             fun launchBackupExport() {
                 val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -830,7 +842,7 @@ fun ProfileScreen(
 
             SectionHeader(
                 title = "Data, Privacy & Setup",
-                subtitle = "Local-first device storage • Ad-supported"
+                subtitle = if (isAdFreeActive) "Local-first storage • Ad-Free Pass Active" else "Local-first device storage • Ad-supported"
             )
             Spacer(modifier = Modifier.height(8.dp))
             KinetiqCard(modifier = Modifier.fillMaxWidth()) {
@@ -842,10 +854,10 @@ fun ProfileScreen(
                     subtitle = "Save logs & meals locally",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (KinetiqAdManager.isRewardedAdReady() && activity != null) {
+                        if (!isAdFreeActive && KinetiqAdManager.isRewardedAdReady() && activity != null) {
                             showExportAdPrompt = true
                         } else {
-                            KinetiqAdManager.preloadRewardedAd(context)
+                            if (!isAdFreeActive) KinetiqAdManager.preloadRewardedAd(context)
                             launchBackupExport()
                         }
                     },
@@ -872,27 +884,54 @@ fun ProfileScreen(
                 HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
                 SettingsActionRow(
                     icon = Icons.Rounded.AutoAwesome,
-                    iconTint = extras.accent,
-                    iconBg = extras.accentContainer,
-                    title = "Support Kinetiq • Watch Short Ad",
-                    subtitle = "Optional video ad to keep Kinetiq 100% free",
+                    iconTint = if (isAdFreeActive) extras.success else extras.accent,
+                    iconBg = if (isAdFreeActive) extras.successContainer else extras.accentContainer,
+                    title = when {
+                        isLoadingRewardedPass -> "Loading Short Video Ad..."
+                        isAdFreeActive -> "Ad-Free Pass Active (${remainingAdFreeHours}h left)"
+                        else -> "Unlock 24h Ad-Free Pass"
+                    },
+                    subtitle = if (isAdFreeActive) {
+                        "Watch 1 short video to extend ad-free by +24h"
+                    } else {
+                        "Watch 1 short video for 24 hours without ads"
+                    },
                     onClick = {
+                        if (isLoadingRewardedPass) return@SettingsActionRow
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val act = activity
-                        if (act != null && KinetiqAdManager.isRewardedAdReady()) {
-                            KinetiqAdManager.showRewardedAd(act) { earned ->
-                                if (earned) onShowMessage("Thank you for supporting Kinetiq!")
+                        if (act != null && (KinetiqAdManager.isRewardedAdReady() || KinetiqAdManager.isOnline(context))) {
+                            isLoadingRewardedPass = true
+                            KinetiqAdManager.loadAndShowRewardedAd(act) { earned ->
+                                isLoadingRewardedPass = false
+                                if (earned) {
+                                    KinetiqAdManager.grantAdFreePass(context)
+                                    onShowMessage("24-hour Ad-Free Pass unlocked! Thank you for supporting Kinetiq.")
+                                } else {
+                                    onShowMessage("Short ad couldn't complete — try again anytime")
+                                }
                             }
                         } else {
-                            KinetiqAdManager.preloadRewardedAd(context)
-                            onShowMessage(
-                                if (KinetiqAdManager.isOnline(context)) "Loading short ad — please try again in a moment"
-                                else "Connect to the internet to watch a support ad"
-                            )
+                            onShowMessage("Connect to the internet to unlock a 24h Ad-Free Pass")
                         }
                     },
                     modifier = Modifier.testTag("profile_support_ad_btn")
                 )
+                if (privacyOptionsRequired && activity != null) {
+                    HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Tune,
+                        iconTint = extras.hydration,
+                        iconBg = extras.hydrationContainer,
+                        title = "Ad Privacy Preferences",
+                        subtitle = "Manage EEA/UK ad consent choices",
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            KinetiqAdManager.showPrivacyOptionsForm(activity)
+                        },
+                        modifier = Modifier.testTag("profile_ad_privacy_btn")
+                    )
+                }
                 HorizontalDivider(thickness = 0.5.dp, color = extras.subtleBorder)
                 SettingsActionRow(
                     icon = Icons.Rounded.Tune,

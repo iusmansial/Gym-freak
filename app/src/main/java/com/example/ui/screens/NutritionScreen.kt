@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ads.KinetiqAdManager
+import com.example.ads.KinetiqNativeAdCard
 import com.example.data.local.DietPlanDayEntity
 import com.example.data.local.FoodItemEntity
 import com.example.data.local.MealLogEntity
@@ -95,6 +98,7 @@ import com.example.ui.theme.KinetiqThemeExtras
 import com.example.ui.theme.NumericLargeStyle
 import com.example.ui.theme.NumericMediumStyle
 import com.example.ui.theme.NumericSmallStyle
+import com.example.ui.theme.findActivity
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -129,6 +133,8 @@ fun NutritionScreen(
 ) {
     val extras = KinetiqThemeExtras.colors
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val bottomClearance = LocalBottomBarClearance.current
     val unitSystem = profile.unitEnum()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -803,6 +809,7 @@ fun NutritionScreen(
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onCopyDietDayToLog(selectedDietDay)
+                                        activity?.let { KinetiqAdManager.showTransitionInterstitialIfReady(it) }
                                     },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     shape = KinetiqSquircleSmall,
@@ -983,6 +990,9 @@ fun NutritionScreen(
                             )
                         }
                     }
+                }
+                item(key = "recipes_native_ad", contentType = "recipes_native_ad") {
+                    KinetiqNativeAdCard()
                 }
             }
         }
